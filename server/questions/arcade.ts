@@ -65,43 +65,10 @@ export function arcadeBoard(
             return { kind, heights };
         }
         case 'apples': {
-            // Tile the board with shuffled horizontal, vertical and square groups.
-            const fruit = Array<number>(60).fill(0);
-            function fill(ids: number[]) {
-                let remaining = 10;
-                const cuts = new Set<number>();
-                while (cuts.size < ids.length - 1) {
-                    cuts.add(randomInt(1, 10));
-                }
-                const bounds = [...cuts].sort((a, b) => b - a).concat(0);
-                ids.forEach((id, i) => {
-                    fruit[id] = remaining - bounds[i];
-                    remaining = bounds[i];
-                });
-            }
-            for (let y = 0; y < 6; y += 2) {
-                let x = 0;
-                while (x < 10) {
-                    const i = y * 10 + x;
-                    const mode = randomInt(4);
-                    if (mode === 3 && 10 - x >= 5) {
-                        fill([i, i + 1, i + 2]);
-                        fill([i + 10, i + 11, i + 12]);
-                        x += 3;
-                    } else if (mode === 0 || x === 9) {
-                        fill([i, i + 10]);
-                        x++;
-                    } else {
-                        if (mode === 1) {
-                            fill([i, i + 1, i + 10, i + 11]);
-                        } else {
-                            fill([i, i + 1]);
-                            fill([i + 10, i + 11]);
-                        }
-                        x += 2;
-                    }
-                }
-            }
+            let fruit: number[];
+            do {
+                fruit = Array.from({ length: 60 }, () => randomInt(1, 10));
+            } while (!hasHarvest(fruit, []));
             return { kind, fruit };
         }
     }

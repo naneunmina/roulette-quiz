@@ -130,7 +130,7 @@ export function Bomb({
                     ? sending
                         ? '전달 중…'
                         : remaining.length
-                          ? '내 차례 · 방향키 입력'
+                          ? '키보드 방향키로 왼쪽부터 입력'
                           : '받을 사람을 선택하세요'
                     : holder + ' 님이 폭탄을 들고 있어요'}
             </strong>
@@ -157,26 +157,13 @@ export function Bomb({
                     );
                 })}
             </div>
-            {mine && (
-                <div className='trial-keys bomb-pad'>
-                    {arrows.map((a, i) => (
-                        <button
-                            key={a}
-                            disabled={sending || !remaining.length}
-                            onClick={() => press(i)}
-                        >
-                            {a}
-                        </button>
-                    ))}
-                </div>
-            )}
             <p role='status'>
                 {!mine
                     ? remaining.length
                         ? '상대가 방향키를 입력 중이에요.'
                         : '상대가 넘길 사람을 고르고 있어요.'
                     : error
-                      ? '오입력 · 새 화살표를 왼쪽부터 누르세요'
+                      ? '오입력 · 새 순서로 다시 시작'
                       : target !== undefined
                         ? '입력 완료 시 ' +
                           turn.names[target] +
@@ -185,38 +172,27 @@ export function Bomb({
                           ? '번호 키나 클릭으로 받을 사람을 미리 고를 수 있어요'
                           : '아래 이름을 클릭하거나 번호 키를 누르세요'}
             </p>
-            <div className='bomb-roster'>
-                {turn.names.map((name, i) => {
-                    const eligible = targets.includes(i);
-                    const selected = mine && target === i;
-                    const active = i === turn.active;
-                    return (
+            {mine && targets.length > 1 && (
+                <div
+                    className='bomb-roster'
+                    role='group'
+                    aria-label='폭탄을 받을 상대'
+                >
+                    {targets.map((i) => (
                         <button
                             key={i}
-                            disabled={!mine || !eligible || sending || blocked}
-                            aria-pressed={selected}
-                            className={active ? 'holder' : ''}
+                            type='button'
+                            disabled={sending || blocked}
+                            aria-pressed={target === i}
                             onClick={() => choose(i)}
                         >
-                            {mine && eligible && <kbd>{i + 1}</kbd>}
-                            {i === turn.self ? '나' : name}
-                            <small>
-                                {active
-                                    ? '폭탄 보유'
-                                    : i === turn.previous
-                                      ? '직전 전달자'
-                                      : selected
-                                        ? '✓ 전달 예정'
-                                        : mine
-                                          ? remaining.length
-                                              ? '미리 선택'
-                                              : '즉시 전달'
-                                          : '대기'}
-                            </small>
+                            <kbd>{i + 1}</kbd>
+                            <span>{turn.names[i]}</span>
+                            {target === i && <b aria-hidden='true'>✓</b>}
                         </button>
-                    );
-                })}
-            </div>
+                    ))}
+                </div>
+            )}
         </section>
     );
 }
