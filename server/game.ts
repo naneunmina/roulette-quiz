@@ -18,7 +18,12 @@ import {
 } from './questions/arcade.js';
 import { ladderPath, isArcade } from '../shared/arcade.js';
 import { product } from '../shared/stopwatch.js';
-import { questionNames, masks, kordleHintDelay } from '../shared/protocol.js';
+import {
+    questionNames,
+    masks,
+    kordleHintDelay,
+    shuffleDuration,
+} from '../shared/protocol.js';
 import { randomUUID, randomInt } from 'node:crypto';
 import type { Server, Socket } from 'socket.io';
 import type {
@@ -66,10 +71,7 @@ export class Game {
     reverse?: ReverseGame;
     reversePool: Reverse[] = [];
     stages = new Map<Player, number>();
-    normalRun = 0;
-    get reverseChance() {
-        return this.normalRun >= 7 ? 100 : this.normalRun >= 5 ? 30 : 15;
-    }
+    readonly reverseChance = 10;
     reverseRoll() {
         return randomInt(100) < this.reverseChance;
     }
@@ -185,14 +187,7 @@ export class Game {
         if (this.reverse) {
             const game = this.reverse;
             for (const [i, p] of this.entrants.entries()) {
-                const order = game.finished.indexOf(i);
-                const points =
-                    i === game.loser
-                        ? 0
-                        : game.type !== 'thief'
-                          ? 100
-                          : 100 -
-                            10 * (order < 0 ? game.finished.length : order);
+                const points = i === game.loser ? 0 : 100;
                 this.points.set(p, points);
                 this.totals.set(p, (this.totals.get(p) ?? 0) + points);
             }
@@ -961,12 +956,10 @@ export class Game {
                 if (names.length === 1) {
                     names.push('손님 A', '손님 B');
                 }
-                this.normalRun = 0;
                 this.reverse = new ReverseGame(type, names, q.startedAt);
                 this.reverseTick();
                 return;
             }
-            this.normalRun++;
             if (type === 'pairs' || type === 'ladder') {
                 this.signal = setTimeout(
                     () => this.sync(),
@@ -1510,14 +1503,15 @@ export class Game {
             }
             return;
         }
-        p.locked = now + 5000;
+        const delay = q.type === 'shuffle' ? shuffleDuration : 5000;
+        p.locked = now + delay;
         ack({ ok: true, result: 'wrong', lockedUntil: p.locked });
         this.sync();
         setTimeout(() => {
             if (this.phase === 'question' && this.current?.q === q) {
                 this.sync();
             }
-        }, 5001).unref();
+        }, delay + 1).unref();
     }
 }
 export function connect(io: Server) {
@@ -1815,7 +1809,6 @@ export function connect(io: Server) {
                     g.scoreMode = event === 'game:start' && g.scoreMode;
                     g.survival = event !== 'practice:start' && !g.scoreMode;
                     g.lotteryDrawn = false;
-                    g.normalRun = 0;
                     g.reversePool = [];
                     g.reverse = undefined;
                     g.remaining =

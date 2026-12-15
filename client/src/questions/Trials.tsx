@@ -27,7 +27,7 @@ export function Trials({
     board: Trial;
     hits?: SafeHit[];
     stage: number;
-    play: (a: TrialInput) => void;
+    play: (a: TrialInput) => Promise<boolean | undefined>;
     now: number;
     start: number;
     blocked: boolean;
@@ -40,6 +40,13 @@ export function Trials({
     );
     const drag = useRef(-1);
     const pendingStage = useRef(stage);
+    const confirmed = useRef(stage);
+    const revision = useRef(0);
+    const [cursor, setCursor] = useState(stage);
+    const [feedback, setFeedback] = useState('');
+    useEffect(() => {
+        confirmed.current = stage;
+    }, [stage]);
     const [origin] = useState(
         () => performance.now() - Math.max(0, now - start),
     );
@@ -64,6 +71,11 @@ export function Trials({
     }, [board.trial, stage, origin]);
     const turn = 'turn' in board ? board.turn : undefined;
     const mine = turn && turn.active === turn.self;
+    const bomb = board.trial === 'bomb';
+    const targets =
+        turn?.names
+            .map((_, i) => i)
+            .filter((i) => i !== turn.active && i !== turn.previous) ?? [];
     function key(i: number) {
         if (blocked) {
             return;
@@ -75,7 +87,25 @@ export function Trials({
             }
             pendingStage.current =
                 board.keys[index] === i ? index + 1 : Math.max(0, index - 2);
-            play({ step: i, index });
+            const next = pendingStage.current;
+            const request = ++revision.current;
+            setCursor(next);
+            setFeedback(
+                next > index
+                    ? '✓ ' + arrows[i]
+                    : '오입력 ' +
+                          arrows[i] +
+                          (index
+                              ? ' · ' + (index - next) + '칸 뒤로'
+                              : ' · 첫 칸부터 다시'),
+            );
+            void play({ step: i, index }).then((ok) => {
+                if (!ok && request === revision.current) {
+                    pendingStage.current = confirmed.current;
+                    setCursor(confirmed.current);
+                    setFeedback('서버 기록에 맞췄어요');
+                }
+            });
         } else if (board.trial === 'safe') {
             play({ step: i, index: stage, elapsed: displayed.current });
         } else if (turn && mine && turn.keys.length) {
@@ -84,6 +114,22 @@ export function Trials({
     }
     useEffect(() => {
         const press = (e: KeyboardEvent) => {
+            if (
+                bomb &&
+                mine &&
+                !blocked &&
+                !turn.keys.length &&
+                /^[1-6]$/.test(e.key) &&
+                !e.altKey &&
+                !e.metaKey &&
+                !e.ctrlKey
+            ) {
+                const target = targets[Number(e.key) - 1];
+                if (!e.repeat && target !== undefined) {
+                    play({ pick: target, serial: turn.serial });
+                }
+                return;
+            }
             const i = [
                 'ArrowUp',
                 'ArrowRight',
@@ -114,15 +160,38 @@ export function Trials({
     );
     if (board.trial === 'arrows') {
         return (
-            <>
-                <div className='arrow-row'>
-                    {board.keys.slice(stage).map((d, i) => (
-                        <span key={i}>{arrows[d]}</span>
+            <section className='arrow-run'>
+                <div className='arrow-meter'>
+                    <b>
+                        {cursor} / {board.keys.length}
+                    </b>
+                    {board.keys.map((_, i) => (
+                        <i key={i} className={i < cursor ? 'filled' : ''} />
                     ))}
                 </div>
+                <div className='arrow-lane'>
+                    {board.keys.map((d, i) => (
+                        <span
+                            key={i}
+                            aria-current={i === cursor ? 'step' : undefined}
+                            className={i < cursor ? 'done' : ''}
+                        >
+                            {arrows[d]}
+                        </span>
+                    ))}
+                </div>
+                <div
+                    className={
+                        feedback.startsWith('오입력') ? 'arrow-error' : ''
+                    }
+                    role='status'
+                >
+                    {cursor === board.keys.length
+                        ? '입력 완료'
+                        : feedback || '강조된 칸부터 입력하세요'}
+                </div>
                 {keys}
-                <p>{stage} / 25 · 틀리면 두 칸 뒤로</p>
-            </>
+            </section>
         );
     }
     if (board.trial === 'safe') {
@@ -177,57 +246,98 @@ export function Trials({
         const pick = (n: number) => play({ pick: n, serial: turn.serial });
         return (
             <section className='reverse-game'>
-                <strong>
-                    {mine ? '내 차례' : turn.names[turn.active] + ' 차례'}{' '}
-                    {board.trial !== 'bomb' &&
-                        Math.max(0, Math.ceil((turn.until - now) / 1000)) +
-                            '초'}
-                </strong>
+                {!bomb && (
+                    <strong>
+                        {mine ? '내 차례' : turn.names[turn.active] + ' 차례'}{' '}
+                        {board.trial !== 'bomb' &&
+                            Math.max(0, Math.ceil((turn.until - now) / 1000)) +
+                                '초'}
+                    </strong>
+                )}
                 {board.trial === 'bomb' ? (
-                    <>
-                        <div
-                            className='fuse'
-                            style={{
-                                animationDuration:
-                                    Math.max(0.18, 1 - (now - start) / 30000) +
-                                    's',
-                            }}
-                        >
-                            ◆
+                    <div className='bomb-panel'>
+                        <strong aria-live='polite'>
+                            <span
+                                aria-hidden='true'
+                                className='fuse'
+                                style={{
+                                    animationDuration:
+                                        Math.max(
+                                            0.35,
+                                            1 - (now - start) / 30000,
+                                        ) + 's',
+                                }}
+                            >
+                                ●
+                            </span>
+                            {mine
+                                ? '내가 폭탄을 들고 있어요'
+                                : turn.names[turn.active] +
+                                  ' 님이 폭탄 보유 중'}
+                        </strong>
+                        <p>
+                            {mine
+                                ? turn.keys.length
+                                    ? '① 아래 화살표를 왼쪽부터 따라 누르세요 · 틀리면 새 순서로 다시 시작'
+                                    : '② 받을 사람을 클릭하거나 아래 번호 키를 누르세요'
+                                : turn.keys.length
+                                  ? '방향키 입력 중 · 내게 오면 왼쪽부터 세 개를 누르세요'
+                                  : '폭탄을 넘길 상대를 고르는 중'}
+                        </p>
+                        <div className='bomb-sequence'>
+                            {cells(3).map((i) => {
+                                const pos = i + turn.keys.length - 3;
+                                return (
+                                    <span
+                                        key={i}
+                                        className={
+                                            pos < 0
+                                                ? 'done'
+                                                : pos === 0
+                                                  ? 'next'
+                                                  : ''
+                                        }
+                                    >
+                                        {pos < 0 ? '✓' : arrows[turn.keys[pos]]}
+                                    </span>
+                                );
+                            })}
                         </div>
-                        {mine ? (
-                            turn.keys.length ? (
-                                <>
-                                    <p>
-                                        방향키 세 개를 입력하고 넘길 사람을
-                                        선택하세요.
-                                    </p>
-                                    <div className='arrow-row'>
-                                        {turn.keys.map((d, i) => (
-                                            <span key={i}>{arrows[d]}</span>
-                                        ))}
-                                    </div>
-                                    {keys}
-                                </>
-                            ) : (
-                                turn.names.map((name, i) => (
+                        <div className='bomb-controls'>
+                            {mine && !!turn.keys.length && keys}
+                        </div>
+                        <div className='bomb-roster'>
+                            {turn.names.map((name, i) => {
+                                const slot = targets.indexOf(i);
+                                const ready =
+                                    mine &&
+                                    !turn.keys.length &&
+                                    slot >= 0 &&
+                                    !blocked;
+                                return (
                                     <button
                                         key={i}
-                                        disabled={
-                                            i === turn.previous ||
-                                            i === turn.active
-                                        }
+                                        disabled={!ready}
+                                        className={ready ? 'primary' : ''}
                                         onClick={() => pick(i)}
                                     >
                                         {name}
+                                        {turn.self === i ? ' (나)' : ''}
+                                        <small>
+                                            {i === turn.active
+                                                ? '보유 중'
+                                                : i === turn.previous
+                                                  ? '직전 전달자 · 불가'
+                                                  : ready
+                                                    ? slot + 1 + '번 · 넘기기'
+                                                    : '받을 수 있음'}
+                                        </small>
                                     </button>
-                                ))
-                            )
-                        ) : (
-                            <p>마지막에 들고 있는 사람이 패배합니다.</p>
-                        )}
-                    </>
-                ) : board.trial === 'croc' ? (
+                                );
+                            })}
+                        </div>
+                    </div>
+                ) : (
                     <>
                         <p>이빨 하나를 고르세요. 함정은 단 하나입니다.</p>
                         <div className='teeth'>
@@ -240,87 +350,6 @@ export function Trials({
                                     {turn.used.includes(i) ? '·' : i + 1}
                                 </button>
                             ))}
-                        </div>
-                    </>
-                ) : (
-                    <>
-                        <div className='theft'>
-                            <div className='hand-counts'>
-                                {turn.names.map((n, i) => (
-                                    <span
-                                        key={i}
-                                        className={
-                                            i === turn.active ? 'active' : ''
-                                        }
-                                    >
-                                        {i === turn.self ? '나' : n} ·{' '}
-                                        {turn.counts[i]
-                                            ? turn.counts[i] + '장'
-                                            : '완료'}
-                                    </span>
-                                ))}
-                            </div>
-                            <h3>
-                                {mine
-                                    ? turn.names[turn.from] +
-                                      '의 뒷면 카드 한 장을 클릭하세요'
-                                    : turn.names[turn.active] +
-                                      ' → ' +
-                                      (turn.self === turn.from
-                                          ? '내 패'
-                                          : turn.names[turn.from] + '의 패') +
-                                      '에서 뽑는 중'}
-                            </h3>
-                            <div className='draw-pile'>
-                                {cells(turn.counts[turn.from]).map((i) => (
-                                    <button
-                                        key={i}
-                                        disabled={!mine}
-                                        aria-label={i + 1 + '번째 카드 뽑기'}
-                                        onClick={() => pick(i)}
-                                    >
-                                        ✦
-                                    </button>
-                                ))}
-                            </div>
-                            {turn.self >= 0 && (
-                                <>
-                                    <p role='status'>
-                                        {turn.lastDraw
-                                            ? turn.names[turn.lastDraw.from] +
-                                              '에게서 ' +
-                                              (turn.lastDraw.card === -1
-                                                  ? '저주 카드'
-                                                  : turn.lastDraw.card +
-                                                    1 +
-                                                    '번') +
-                                              ' 획득 · ' +
-                                              (turn.lastDraw.paired
-                                                  ? '짝 완성! 두 장 제거'
-                                                  : '내 패에 추가')
-                                            : '같은 숫자는 자동으로 사라져요. 끝까지 저주 카드를 들고 있으면 패배해요.'}
-                                    </p>
-                                    <div className='my-hand'>
-                                        내 패{' '}
-                                        {turn.hand.length
-                                            ? turn.hand.map((n) => (
-                                                  <b
-                                                      key={n}
-                                                      className={
-                                                          n === -1
-                                                              ? 'cursed-card'
-                                                              : ''
-                                                      }
-                                                  >
-                                                      {n === -1
-                                                          ? '저주'
-                                                          : n + 1}
-                                                  </b>
-                                              ))
-                                            : ' · 모두 비웠어요'}
-                                    </div>
-                                </>
-                            )}
                         </div>
                     </>
                 )}
