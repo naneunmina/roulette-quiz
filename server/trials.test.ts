@@ -275,3 +275,18 @@ test('전선 생성 해답은 36칸을 덮고 각 선은 두 번 이상 꺾인�
         }
     }
 });
+
+test('영혼이 접속해 있어도 최후 2인은 폭탄을 포함한 역방향 추첨을 건너뛴다', () => {
+    const g = room(3);
+    g.scoreMode = false;
+    g.survival = true;
+    g.players[2].info.status = 'soul';
+    g.round = 4;
+    g.upcoming = 'typing';
+    g.reversePool = ['bomb'];
+    g.reverseRoll = () => assert.fail('결전에서는 역방향을 추첨하면 안 된다');
+    g.next();
+    clearTimeout(g.timer);
+    assert(g.duel);
+    assert(!reversed(g.upcoming));
+});

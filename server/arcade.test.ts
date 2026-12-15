@@ -108,3 +108,19 @@ test('막힌 사과는 빈칸과 숫자 구성을 유지하면서 합 10을 만�
     assert.deepEqual(next.sort(), before.sort());
     assert.equal(reshuffleApples(Array(60).fill(9), []), undefined);
 });
+
+test('사과 새 판은 1~9로 채우고 수확 가능한 영역을 보장하되 합계는 고정하지 않는다', () => {
+    let untiled = false;
+    for (let i = 0; i < 100; i++) {
+        const board = arcadeBoard('apples', []);
+        assert(board.kind === 'apples');
+        const { fruit } = board;
+        assert.equal(fruit.length, 60);
+        assert(fruit.every((n) => Number.isInteger(n) && n >= 1 && n <= 9));
+        assert(hasHarvest(fruit, []));
+        if (fruit.reduce((sum, n) => sum + n, 0) % 10 !== 0) {
+            untiled = true;
+        }
+    }
+    assert(untiled);
+});
