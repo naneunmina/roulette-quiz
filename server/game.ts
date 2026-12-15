@@ -1,4 +1,15 @@
 import {
+    reversed,
+    reverseTypes,
+    dial,
+    safeHit,
+    safeTotal,
+    type SafeHit,
+    correctLayout,
+    type Reverse,
+} from '../shared/trials.js';
+import { ReverseGame } from './questions/reverse.js';
+import {
     ArcadeProgress,
     deck,
     arcadeBoard,
@@ -36,7 +47,9 @@ type Player = {
 type Reply = (data: unknown) => void;
 const fail = (ack: Reply, code: ErrorCode, message: string) =>
     ack({ ok: false, error: { code, message } });
-const types = Object.keys(questionNames) as QuestionType[];
+const types = (Object.keys(questionNames) as QuestionType[]).filter(
+    (t) => !reversed(t),
+);
 export function resolveChoices(values: number[], minority: boolean) {
     const count = (n: number) => values.filter((v) => v === n).length;
     if (minority) {
@@ -50,6 +63,105 @@ export const games = new Map<string, Game>();
 export class Game {
     players: Player[] = [];
     scoreMode = false;
+    reverse?: ReverseGame;
+    reversePool: Reverse[] = [];
+    stages = new Map<Player, number>();
+    normalRun = 0;
+    get reverseChance() {
+        return this.normalRun >= 7 ? 100 : this.normalRun >= 5 ? 30 : 15;
+    }
+    reverseRoll() {
+        return randomInt(100) < this.reverseChance;
+    }
+    introMs = 2000;
+    safeHits = new Map<Player, SafeHit[]>();
+    safeLag = new Map<Player, number>();
+    measureLag(p: Player) {
+        const sent = Date.now(),
+            id = this.current?.q.id;
+        p.socket?.timeout(1000).emit('safe:ping', (err: Error | null) => {
+            if (
+                !err &&
+                this.current?.q.id === id &&
+                this.phase === 'question'
+            ) {
+                this.safeLag.set(p, Math.min(350, Date.now() - sent));
+            }
+        });
+    }
+    safeDone() {
+        return (
+            this.phase === 'question' &&
+            this.current?.q.type === 'safe' &&
+            this.players.every((p) => !this.eligible(p) || this.solved.has(p))
+        );
+    }
+    finishSafe() {
+        if (!this.current || this.phase !== 'question') {
+            return;
+        }
+        const ranked = this.players
+            .filter((p) => this.eligible(p))
+            .map((p) => ({ p, ...safeTotal(this.safeHits.get(p) ?? []) }))
+            .filter((r) => r.points > 0)
+            .sort((a, b) => b.points - a.points || a.error - b.error);
+        const best = ranked[0];
+        const tied =
+            best &&
+            ranked[1]?.points === best.points &&
+            ranked[1].error === best.error;
+        this.current.answer = {
+            text: best
+                ? (tied ? '공동 1위 · ' : '최고 기록 · ') +
+                  best.points +
+                  '점 · 오차 ' +
+                  best.error +
+                  '°'
+                : '득점 없음',
+        };
+        this.close(tied ? undefined : best?.p);
+    }
+
+    reverseTick() {
+        const game = this.reverse;
+        if (!game || this.phase !== 'question' || !this.current) {
+            return;
+        }
+        clearTimeout(this.timer);
+        const now = Date.now();
+        if (game.loser < 0 && now < game.deadline) {
+            const bot = game.active >= this.entrants.length;
+            const due = bot
+                ? game.until - 2900
+                : game.type === 'bomb'
+                  ? game.deadline
+                  : game.until;
+            if (now < due) {
+                this.timer = setTimeout(
+                    () => this.reverseTick(),
+                    Math.min(due, game.deadline) - now,
+                );
+                this.sync();
+                return;
+            }
+            game.auto(now);
+            this.reverseTick();
+            return;
+        }
+        const loser = game.finish();
+        this.current.answer = { text: game.names[loser] + ' 패배' };
+        if (this.scoreMode) {
+            this.close();
+            return;
+        }
+        this.outcome = { kind: 'scored' };
+        if (this.survival) {
+            this.resolveLoss(this.entrants[loser]);
+        } else {
+            this.result();
+        }
+    }
+
     totals = new Map<Player, number>();
     points = new Map<Player, number>();
     solved = new Set<Player>();
@@ -70,6 +182,22 @@ export class Game {
     }
     scoreRound(winner?: Player) {
         const q = this.current!.q;
+        if (this.reverse) {
+            const game = this.reverse;
+            for (const [i, p] of this.entrants.entries()) {
+                const order = game.finished.indexOf(i);
+                const points =
+                    i === game.loser
+                        ? 0
+                        : game.type !== 'thief'
+                          ? 100
+                          : 100 -
+                            10 * (order < 0 ? game.finished.length : order);
+                this.points.set(p, points);
+                this.totals.set(p, (this.totals.get(p) ?? 0) + points);
+            }
+            return;
+        }
         const board = q.payload;
         const choice = resolveChoices(
             [...this.choices.values()],
@@ -80,7 +208,14 @@ export class Game {
             .flatMap((p) => {
                 let value = 1,
                     time = 0;
-                if (q.type === 'stopwatch') {
+                if (q.type === 'safe') {
+                    const total = safeTotal(this.safeHits.get(p) ?? []);
+                    if (!total.points) {
+                        return [];
+                    }
+                    value = total.points;
+                    time = total.error;
+                } else if (q.type === 'stopwatch') {
                     const result = product(this.watch.get(p)?.times ?? []);
                     if (result === null) {
                         return [];
@@ -360,6 +495,15 @@ export class Game {
                 },
             };
         }
+        if (question && this.reverse) {
+            question = {
+                ...question,
+                payload: {
+                    trial: this.reverse.type,
+                    turn: this.reverse.view(this.entrants.indexOf(p)),
+                },
+            };
+        }
         const standings = this.scoreMode ? this.standings : [];
         const leaders =
             this.scoreMode && this.phase === 'gameover'
@@ -424,6 +568,11 @@ export class Game {
             leaders,
             reveal: active ? null : (this.current?.answer ?? null),
             you: {
+                safeHits:
+                    q?.type === 'safe'
+                        ? (this.safeHits.get(p) ?? [])
+                        : undefined,
+                stage: this.stages.get(p) ?? 0,
                 arcade:
                     active && q?.type === 'pairs' && now < q.startedAt + 2000
                         ? {
@@ -470,7 +619,6 @@ export class Game {
                 lockedUntil: p.locked > now ? p.locked : null,
                 canAnswer:
                     active &&
-                    (!this.duel || p.info.status === 'alive') &&
                     !this.solved.has(p) &&
                     !this.practiceSolved.has(p) &&
                     !this.choices.has(p) &&
@@ -513,6 +661,8 @@ export class Game {
     remove(p: Player) {
         clearTimeout(p.expiry);
         this.clearPlayer(p);
+        this.safeHits.delete(p);
+        this.safeLag.delete(p);
         this.solved.delete(p);
         this.points.delete(p);
         this.totals.delete(p);
@@ -557,6 +707,7 @@ export class Game {
         if (
             this.survival &&
             pending &&
+            !reversed(pending) &&
             !this.allowedQuestions().includes(pending)
         ) {
             clearTimeout(this.timer);
@@ -564,8 +715,22 @@ export class Game {
             this.next();
             return;
         }
+        if (
+            reversed(pending) &&
+            (this.entrants.includes(p) ||
+                this.players.length < 3 ||
+                this.living.length < 3)
+        ) {
+            clearTimeout(this.timer);
+            this.next();
+            return;
+        }
         if (this.allChosen()) {
             this.finishChoices();
+            return;
+        }
+        if (this.safeDone()) {
+            this.finishSafe();
             return;
         }
         if (this.scoreDone() || this.exhausted()) {
@@ -605,6 +770,10 @@ export class Game {
         });
     }
     next() {
+        this.reverse = undefined;
+        this.safeHits.clear();
+        this.safeLag.clear();
+        this.stages.clear();
         this.duel = this.survival && this.living.length === 2;
         if (this.duel) {
             this.curses.clear();
@@ -620,7 +789,7 @@ export class Game {
                 this.finish();
                 return;
             }
-            const allowed = this.allowedQuestions().filter(
+            const allowed: QuestionType[] = this.allowedQuestions().filter(
                 (t) => !this.lotteryDrawn || t !== 'ladder',
             );
             this.remaining = this.remaining.filter((t) => allowed.includes(t));
@@ -647,7 +816,27 @@ export class Game {
             this.finish();
             return;
         }
+        const special =
+            this.round > 0 &&
+            !reversed(this.upcoming) &&
+            !this.duel &&
+            (this.survival || this.scoreMode) &&
+            this.living.filter((p) => p.info.connected).length >= 3 &&
+            this.reverseRoll();
         let available = this.remaining.filter((t) => t !== this.upcoming);
+        if (!this.survival && !this.scoreMode && available.length > 1) {
+            const normal = available.filter((t) => !reversed(t));
+            const reverse = available.filter(reversed);
+            if (normal.length) {
+                available =
+                    this.round > 0 &&
+                    !reversed(this.upcoming) &&
+                    reverse.length &&
+                    this.reverseRoll()
+                        ? reverse
+                        : normal;
+            }
+        }
         // Give the lottery one quarter of a normal draw weight while alternatives remain.
         if (
             available.length > 1 &&
@@ -656,10 +845,20 @@ export class Game {
         ) {
             available = available.filter((t) => t !== 'ladder');
         }
-        this.upcoming = available.length
-            ? available[randomInt(available.length)]
-            : this.remaining[0];
-        this.remaining.splice(this.remaining.indexOf(this.upcoming), 1);
+        if (special) {
+            if (!this.reversePool.length) {
+                this.reversePool = [...reverseTypes];
+            }
+            this.upcoming = this.reversePool.splice(
+                randomInt(this.reversePool.length),
+                1,
+            )[0];
+        } else {
+            this.upcoming = available.length
+                ? available[randomInt(available.length)]
+                : this.remaining[0];
+            this.remaining.splice(this.remaining.indexOf(this.upcoming), 1);
+        }
         for (const p of this.players) {
             p.info.ready = false;
         }
@@ -684,7 +883,7 @@ export class Game {
             p.locked = 0;
             p.history = [];
         }
-        const intro = this.duel ? 2000 : 1500;
+        const intro = this.introMs;
         this.end = Date.now() + intro;
         this.sync();
         this.timer = setTimeout(() => {
@@ -692,6 +891,8 @@ export class Game {
             this.entrants = this.players.filter(
                 (p) =>
                     this.eligible(p) &&
+                    (!reversed(type) ||
+                        (p.info.status === 'alive' && p.info.connected)) &&
                     (this.scoreMode || type !== 'ladder' || p.info.connected),
             );
             if (
@@ -715,6 +916,29 @@ export class Game {
             const { q } = this.current;
             this.phase = 'question';
             this.end = q.endsAt;
+            if (type === 'safe') {
+                for (const player of this.players) {
+                    this.measureLag(player);
+                }
+            }
+            if (reversed(type)) {
+                if (
+                    (this.survival || this.scoreMode) &&
+                    this.entrants.length < 3
+                ) {
+                    this.next();
+                    return;
+                }
+                const names = this.entrants.map((p) => p.info.nickname);
+                if (names.length === 1) {
+                    names.push('손님 A', '손님 B');
+                }
+                this.normalRun = 0;
+                this.reverse = new ReverseGame(type, names, q.startedAt);
+                this.reverseTick();
+                return;
+            }
+            this.normalRun++;
             if (type === 'pairs' || type === 'ladder') {
                 this.signal = setTimeout(
                     () => this.sync(),
@@ -788,6 +1012,8 @@ export class Game {
                         this.finishArcade();
                     } else if ('range' in q.payload) {
                         this.finishChoices();
+                    } else if (type === 'safe') {
+                        this.finishSafe();
                     } else if (type === 'stopwatch') {
                         this.finishWatch();
                     } else {
@@ -885,11 +1111,15 @@ export class Game {
         const fallen = this.curseTriggered
             ? living[randomInt(living.length)]
             : chosen;
+        this.resolveLoss(fallen);
+        ack({ ok: true });
+    }
+    resolveLoss(fallen: Player) {
         if (this.draw(this.chancesLeft) !== 0) {
             this.chancesLeft--;
             this.spared = fallen.info.nickname;
             this.result();
-            return ack({ ok: true });
+            return;
         }
         this.spared = null;
         this.chancesLeft = 6;
@@ -898,7 +1128,6 @@ export class Game {
         this.fallenSeat = fallen.info.seat;
         this.eliminated = fallen.info.nickname;
         this.result();
-        ack({ ok: true });
     }
     result() {
         clearTimeout(this.timer);
@@ -924,13 +1153,6 @@ export class Game {
             now >= this.current.q.endsAt
         ) {
             return fail(ack, 'QUESTION_CLOSED', '종료된 문제입니다.');
-        }
-        if (this.duel && p.info.status !== 'alive') {
-            return fail(
-                ack,
-                'INVALID_PHASE',
-                '최종 결전은 생존자만 참여합니다.',
-            );
         }
         if (this.solved.has(p) || this.practiceSolved.has(p)) {
             return fail(ack, 'INVALID_PHASE', '이미 정답을 맞혔습니다.');
@@ -1048,7 +1270,95 @@ export class Game {
             return fail(ack, 'INVALID_ANSWER', '이미 시도한 단어입니다.');
         }
         let correct: boolean | undefined;
-        if (isArcade(q.payload)) {
+        if ('trial' in q.payload) {
+            const board = q.payload;
+            const a = data.answer;
+            if (!a || typeof a !== 'object' || Array.isArray(a)) {
+                return fail(ack, 'INVALID_ANSWER', '입력을 확인하세요.');
+            }
+            if (this.reverse) {
+                if (
+                    (this.reverse.type !== 'bomb' &&
+                        now >= this.reverse.until) ||
+                    !this.reverse.move(
+                        this.entrants.indexOf(p),
+                        a.pick,
+                        a.serial,
+                        now,
+                    )
+                ) {
+                    return fail(
+                        ack,
+                        'INVALID_ANSWER',
+                        '차례와 선택을 확인하세요.',
+                    );
+                }
+                this.reverseTick();
+                return ack({ ok: true, result: 'recorded' });
+            }
+            if (board.trial === 'arrows' || board.trial === 'safe') {
+                const stage = this.stages.get(p) ?? 0;
+                if (
+                    !Number.isInteger(a.step) ||
+                    a.index !== stage ||
+                    a.step < 0 ||
+                    a.step > 3
+                ) {
+                    return fail(
+                        ack,
+                        'INVALID_ANSWER',
+                        '현재 단계를 확인하세요.',
+                    );
+                }
+                if (board.trial === 'safe') {
+                    const elapsed = now - q.startedAt;
+                    const allowance = Math.min(
+                        400,
+                        (this.safeLag.get(p) ?? 0) + 45,
+                    );
+                    const instant = Number.isFinite(a.elapsed)
+                        ? Math.min(
+                              elapsed,
+                              Math.max(0, elapsed - allowance, a.elapsed),
+                          )
+                        : elapsed;
+                    const hits = this.safeHits.get(p) ?? [];
+                    hits.push(
+                        safeHit(
+                            stage,
+                            dial(stage, instant),
+                            board.targets[stage],
+                        ),
+                    );
+                    this.safeHits.set(p, hits);
+                    this.stages.set(p, hits.length);
+                    if (hits.length === 5) {
+                        this.solved.add(p);
+                    }
+                    if (this.safeDone()) {
+                        this.finishSafe();
+                    } else {
+                        this.sync();
+                    }
+                    return ack({ ok: true, result: 'recorded' });
+                }
+                const next =
+                    board.keys[stage] === a.step
+                        ? stage + 1
+                        : Math.max(0, stage - 2);
+                this.stages.set(p, next);
+                correct = next === 25;
+                if (!correct) {
+                    p.socket?.emit('state:update', this.view(p));
+                    return ack({ ok: true, result: 'recorded' });
+                }
+            } else {
+                correct = correctLayout(board, a);
+                if (!correct) {
+                    return fail(ack, 'INVALID_ANSWER', '연결을 확인하세요.');
+                }
+            }
+        } else if (isArcade(q.payload)) {
             const state = this.arcade.get(p) ?? new ArcadeProgress();
             const board =
                 q.payload.kind === 'apples'
@@ -1124,7 +1434,7 @@ export class Game {
                 }
                 return ack({ ok: true, result: 'correct' });
             }
-            if (this.curses.has(p)) {
+            if (!this.eligible(p)) {
                 this.practiceSolved.add(p);
                 this.sync();
                 return ack({ ok: true, result: 'correct' });
@@ -1455,10 +1765,16 @@ export function connect(io: Server) {
                     g.scoreMode = event === 'game:start' && g.scoreMode;
                     g.survival = event !== 'practice:start' && !g.scoreMode;
                     g.lotteryDrawn = false;
-                    g.remaining = [...types];
+                    g.normalRun = 0;
+                    g.reversePool = [];
+                    g.reverse = undefined;
+                    g.remaining =
+                        event === 'practice:start'
+                            ? [...types, ...reverseTypes]
+                            : [...types];
                     if (
                         event === 'practice:start' &&
-                        types.includes(data?.first)
+                        (types.includes(data?.first) || reversed(data?.first))
                     ) {
                         g.remaining = [data.first];
                     }
