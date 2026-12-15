@@ -1,0 +1,482 @@
+import { Stopwatch } from './Stopwatch.js';
+import { Contract } from './Contract.js';
+import { Kordle } from './Kordle.js';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+    inks,
+    pigments,
+    questionNames,
+    type Match,
+    type AnswerPayload,
+} from '../../../shared/protocol.js';
+import { normalize, split } from '../../../shared/hangul.js';
+
+export function Puzzle({
+    room,
+    now,
+    submit,
+    skip,
+}: {
+    room: Match;
+    now: number;
+    submit: (answer: AnswerPayload) => Promise<boolean | undefined>;
+    skip: () => void;
+}) {
+    const watchOffset = useRef(room.serverNow - Date.now());
+    const q = room.question!,
+        a = q.payload;
+    const { canAnswer, lockedUntil, kordle, curseActive } = room.you;
+    const [value, set] = useState('');
+    const [hint, warn] = useState('');
+    const [sending, pending] = useState(false);
+    const [sequence, choose] = useState<number[]>([]);
+    const [misses, miss] = useState<number[]>([]);
+    const input = useRef<HTMLInputElement>(null);
+    const composing = useRef(false);
+    const inFlight = useRef(false);
+    const remaining = Math.max(0, q.endsAt - now);
+    const wait = Math.max(0, Math.ceil(((lockedUntil ?? 0) - now) / 1000));
+    const covered = q.type === 'shadow' && 'faces' in a && !a.faces[0];
+    const preview =
+        covered ||
+        ('hideAt' in a && now < a.hideAt) ||
+        ('faces' in a && now < a.until);
+    const positions = [0, 1, 2, 3];
+    if ('faces' in a) {
+        for (const [i, j] of a.swaps.slice(
+            0,
+            Math.max(0, Math.floor((now - q.startedAt - 900) / 700)),
+        )) {
+            [positions[i], positions[j]] = [positions[j], positions[i]];
+        }
+    }
+    const blocked = !canAnswer || !!wait || !remaining || preview || sending;
+    const word = normalize(value);
+    const jamo = kordle
+        ? [...word.slice(0, 3)].flatMap((c) =>
+              /[가-힣]/.test(c) ? split(c) : /[ㄱ-ㅎㅏ-ㅣ]/.test(c) ? [c] : [],
+          )
+        : [];
+    useEffect(() => {
+        if (!blocked && input.current) {
+            input.current.focus({ preventScroll: true });
+            input.current.select();
+        }
+    }, [blocked]);
+    async function send(answer: AnswerPayload) {
+        if (blocked || inFlight.current) {
+            return;
+        }
+        inFlight.current = true;
+        pending(true);
+        warn('');
+        try {
+            const accepted = await submit(answer);
+            if (accepted) {
+                if (q.type === 'kordle') {
+                    set('');
+                }
+                if ('index' in answer) {
+                    miss((old) => [...old, answer.index]);
+                }
+                choose([]);
+            }
+        } finally {
+            inFlight.current = false;
+            pending(false);
+        }
+    }
+    useEffect(() => {
+        if (q.type !== 'reaction') {
+            return;
+        }
+        const press = (e: KeyboardEvent) => {
+            if (
+                e.code === 'Space' &&
+                !e.repeat &&
+                !e.isComposing &&
+                !(e.target instanceof HTMLButtonElement)
+            ) {
+                e.preventDefault();
+                void send({});
+            }
+        };
+        window.addEventListener('keydown', press);
+        return () => window.removeEventListener('keydown', press);
+    });
+    function form(e: React.FormEvent) {
+        e.preventDefault();
+        if (composing.current || blocked) {
+            return;
+        }
+        if (!word) {
+            return warn('답을 입력하세요.');
+        }
+        if ('jamoCount' in a) {
+            input.current?.focus();
+            input.current?.select();
+            if (!/^[가-힣]{2,3}$/.test(word)) {
+                return warn('완성된 한글 두세 글자를 입력하세요.');
+            }
+            if (jamo.length !== a.jamoCount) {
+                return warn(
+                    '자모 수가 다릅니다. 지금 ' +
+                        jamo.length +
+                        '개, 필요 ' +
+                        a.jamoCount +
+                        '개',
+                );
+            }
+            if (kordle?.attempts.some((row) => row.guess === word)) {
+                return warn('이미 시도한 단어입니다. 다른 단어를 입력하세요.');
+            }
+            return void send({ word });
+        }
+        void send({ text: word });
+    }
+    const entry = (
+        <form noValidate onSubmit={form}>
+            <input
+                ref={input}
+                aria-label='정답'
+                autoComplete='off'
+                spellCheck={false}
+                placeholder={
+                    q.type === 'typing' ? '위 문장 입력' : '한글 2~3글자'
+                }
+                maxLength={200}
+                value={value}
+                onCompositionStart={() => {
+                    composing.current = true;
+                }}
+                onCompositionEnd={() => {
+                    composing.current = false;
+                }}
+                onKeyDown={(e) => {
+                    if (
+                        e.key === 'Enter' &&
+                        (e.nativeEvent.isComposing ||
+                            e.nativeEvent.keyCode === 229 ||
+                            e.repeat)
+                    ) {
+                        e.preventDefault();
+                    }
+                }}
+                onChange={(e) => {
+                    set(e.target.value);
+                    warn('');
+                }}
+            />
+            <button type='submit'>제출 ↵</button>
+        </form>
+    );
+    const titles = {
+        minority: '더 적은 사람이 고를 문을 선택하세요',
+        timing: '남과 겹치지 않게 먼저 누르세요',
+        shadow: covered
+            ? '기억한 위치를 떠올리세요'
+            : preview
+              ? '여덟 기호를 기억하세요'
+              : '바뀐 기호를 찾으세요',
+        shuffle: preview
+            ? '다이아몬드를 따라가세요'
+            : '다이아몬드는 어디에 있을까요?',
+        stopwatch: '끝자리 × 끝자리',
+        typing: '문장을 그대로 입력하세요',
+        math: '카드 세 장으로 목표를 맞추세요',
+        reaction: '신호가 바뀌면 누르세요',
+        kordle: '자모 6개로 된 단어를 추리하세요',
+        oddone: '혼자 다른 기호를 찾으세요',
+        ink: '글자의 뜻이 아닌 잉크색을 고르세요',
+        memory: preview
+            ? '숫자의 위치를 기억하세요'
+            : '1부터 5까지 순서대로 누르세요',
+    };
+    let status = hint;
+    if (!remaining) {
+        status = '시간 종료';
+    } else if (room.duel && room.you.status === 'soul') {
+        status = '최종 결전 관전 중 · 두 생존자만 답할 수 있어요.';
+    } else if (room.you.choice !== undefined) {
+        status = '내 선택 ' + room.you.choice + ' · 다른 참가자를 기다리는 중';
+    } else if (curseActive) {
+        status = '저주가 풀리면 다시 참여할 수 있습니다.';
+    } else if (kordle?.attemptsLeft === 0) {
+        status = '여섯 번의 기회를 모두 사용했습니다.';
+    } else if (preview && wait) {
+        status = '오답 · 숫자 순서를 다시 기억하세요.';
+    } else if (wait) {
+        status =
+            (q.type === 'reaction' ? '너무 빨랐습니다' : '오답') +
+            ' · ' +
+            wait +
+            '초 후 다시 시도하세요.';
+    } else if (sending) {
+        status = '확인 중…';
+    } else if (preview && 'hideAt' in a) {
+        status =
+            Math.ceil((a.hideAt - now) / 1000) + '초 뒤 숫자가 사라집니다.';
+    }
+    return (
+        <>
+            <div className='qmeta'>
+                <b>{questionNames[q.type]}</b>
+                <strong className={remaining <= 5000 ? 'urgent' : ''}>
+                    {q.type === 'kordle'
+                        ? Math.floor(Math.ceil(remaining / 1000) / 60) +
+                          ':' +
+                          String(Math.ceil(remaining / 1000) % 60).padStart(
+                              2,
+                              '0',
+                          )
+                        : Math.ceil(remaining / 1000) + '초'}
+                </strong>
+            </div>
+            <progress max={q.endsAt - q.startedAt} value={remaining} />
+            <h2>{titles[q.type]}</h2>
+            <fieldset disabled={blocked}>
+                {'range' in a ? (
+                    <>
+                        <div className={'mind-grid ' + q.type}>
+                            {Array.from(
+                                { length: q.type === 'timing' ? 1 : a.range },
+                                (_, index) => (
+                                    <button
+                                        key={index}
+                                        aria-pressed={
+                                            room.you.choice === index + 1
+                                        }
+                                        onClick={() => send({ index })}
+                                    >
+                                        {q.type === 'timing'
+                                            ? Math.min(
+                                                  8,
+                                                  Math.max(
+                                                      1,
+                                                      Math.floor(
+                                                          (now - q.startedAt) /
+                                                              1000,
+                                                      ) + 1,
+                                                  ),
+                                              ) + '초 · 지금 선택'
+                                            : q.type === 'minority'
+                                              ? index + 1 + '번 문'
+                                              : index + 1}
+                                    </button>
+                                ),
+                            )}
+                        </div>
+                        <p>
+                            {q.type === 'minority'
+                                ? '한쪽에 몰리거나 동수면 무승부입니다. 적은 쪽에서 먼저 선택한 사람이 이깁니다.'
+                                : '서버 기준 1초 단위로 기록합니다. 같은 초에 누르면 무효입니다.'}
+                        </p>
+                        {!room.survival && (
+                            <small>가상 참가자 3명과 연습 중</small>
+                        )}
+                    </>
+                ) : 'faces' in a ? (
+                    <div className={'mind-grid ' + q.type}>
+                        {a.faces.map((face, i) => (
+                            <button
+                                key={i}
+                                style={
+                                    q.type === 'shuffle'
+                                        ? {
+                                              transform:
+                                                  'translateX(' +
+                                                  (positions.indexOf(i) - i) *
+                                                      100 +
+                                                  '%)',
+                                          }
+                                        : undefined
+                                }
+                                onClick={() =>
+                                    send({
+                                        index:
+                                            q.type === 'shuffle'
+                                                ? positions.indexOf(i)
+                                                : i,
+                                    })
+                                }
+                            >
+                                {covered
+                                    ? '?'
+                                    : q.type === 'shadow' ||
+                                        now - q.startedAt < 1100
+                                      ? face
+                                      : preview
+                                        ? '✧'
+                                        : positions.indexOf(i) + 1}
+                            </button>
+                        ))}
+                    </div>
+                ) : q.type === 'stopwatch' && room.you.watch ? (
+                    <Stopwatch
+                        watch={room.you.watch}
+                        offset={watchOffset.current}
+                        blocked={blocked}
+                        stop={() =>
+                            send({
+                                stop:
+                                    room.you.watch?.times.length === 1 ? 2 : 1,
+                            })
+                        }
+                    />
+                ) : 'cards' in a ? (
+                    <Contract
+                        cards={a.cards}
+                        target={a.target}
+                        send={send}
+                        blocked={blocked}
+                    />
+                ) : 'preview' in a ? (
+                    <>
+                        <div className='memory-board'>
+                            {Array.from({ length: 9 }, (_, i) => {
+                                const n = (
+                                    preview ? a.preview : sequence
+                                ).indexOf(i);
+                                return (
+                                    <button
+                                        key={i}
+                                        aria-label={i + 1 + '번 칸'}
+                                        className={n >= 0 ? 'picked' : ''}
+                                        disabled={
+                                            n >= 0 || sequence.length >= 5
+                                        }
+                                        onClick={() => {
+                                            const next = [...sequence, i];
+                                            choose(next);
+                                            if (next.length === 5) {
+                                                void send({ sequence: next });
+                                            }
+                                        }}
+                                    >
+                                        {n >= 0 ? n + 1 : '·'}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                        <button
+                            className='quiet'
+                            disabled={!sequence.length}
+                            onClick={() => choose([])}
+                        >
+                            다시 선택
+                        </button>
+                    </>
+                ) : 'options' in a ? (
+                    <>
+                        <div
+                            className='ink-word'
+                            style={{ color: pigments[a.ink] }}
+                        >
+                            {a.label}
+                        </div>
+                        <div className='ink-grid'>
+                            {a.options.map((n, i) => (
+                                <button
+                                    key={n}
+                                    disabled={misses.includes(i)}
+                                    onClick={() => send({ index: i })}
+                                >
+                                    {inks[n]}
+                                </button>
+                            ))}
+                        </div>
+                    </>
+                ) : 'cells' in a ? (
+                    <div
+                        className='grid'
+                        style={{
+                            gridTemplateColumns: 'repeat(' + a.cols + ',1fr)',
+                        }}
+                    >
+                        {a.cells.map((cell, i) => (
+                            <button
+                                key={i}
+                                aria-label={
+                                    Math.floor(i / a.cols) +
+                                    1 +
+                                    '행 ' +
+                                    ((i % a.cols) + 1) +
+                                    '열 ' +
+                                    cell
+                                }
+                                className={misses.includes(i) ? 'miss' : ''}
+                                disabled={misses.includes(i)}
+                                onClick={() => send({ index: i })}
+                            >
+                                {cell}
+                            </button>
+                        ))}
+                    </div>
+                ) : q.type === 'reaction' ? (
+                    <>
+                        <button
+                            className={
+                                'signal ' + (q.signaled && !wait ? 'go' : '')
+                            }
+                            onClick={() => send({})}
+                        >
+                            {wait
+                                ? '입력 잠김'
+                                : q.signaled
+                                  ? '지금 누르세요!'
+                                  : '대기'}
+                        </button>
+                        <p>클릭 또는 스페이스바 · 신호 전 입력 시 5초 잠금</p>
+                    </>
+                ) : (
+                    <>
+                        {'text' in a && (
+                            <>
+                                <h3 className='copyline'>
+                                    {[...a.text].map((c, i) => (
+                                        <span
+                                            key={i}
+                                            className={
+                                                i >= word.length
+                                                    ? ''
+                                                    : word[i] === c
+                                                      ? 'matched'
+                                                      : 'mismatch'
+                                            }
+                                        >
+                                            {c}
+                                        </span>
+                                    ))}
+                                </h3>
+                                <p>
+                                    {word.length} / {a.text.length}자 · 연속
+                                    공백은 하나로 처리합니다.
+                                </p>
+                            </>
+                        )}
+                        {'jamoCount' in a && kordle ? (
+                            <Kordle
+                                count={a.jamoCount}
+                                progress={kordle}
+                                word={word}
+                                letters={jamo}
+                            >
+                                {entry}
+                            </Kordle>
+                        ) : (
+                            entry
+                        )}
+                    </>
+                )}
+            </fieldset>
+            <div className='qfooter'>
+                <span role='status'>{status}</span>
+                {!room.survival && (
+                    <button className='quiet' disabled={sending} onClick={skip}>
+                        정답 보고 넘기기 →
+                    </button>
+                )}
+            </div>
+        </>
+    );
+}
