@@ -1,4 +1,4 @@
-import { seconds } from '../../shared/protocol.js';
+import { seconds, shuffleDuration } from '../../shared/protocol.js';
 import { makeTrial } from './trials.js';
 import { arcadeBoard } from './arcade.js';
 import { kordleWords, phrases } from './bank.js';
@@ -121,7 +121,6 @@ function generateQuestion(
         case 'wires':
         case 'bomb':
         case 'croc':
-        case 'thief':
             q.payload = makeTrial(type).board;
             break;
         case 'race':
@@ -180,7 +179,7 @@ function generateQuestion(
             q.payload = {
                 faces,
                 swaps,
-                until: startedAt + (shadow ? 4300 : 6900),
+                until: startedAt + (shadow ? 4300 : shuffleDuration),
             };
             break;
         }

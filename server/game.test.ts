@@ -937,3 +937,56 @@ test('같은 방에서 문장과 단어를 모두 쓰기 전에는 다시 출제
         }
     }
 });
+
+test('야바위 오답자는 혼자 다시 추적한 뒤 같은 정답으로 재도전한다', () => {
+    const game = new Game('CARD');
+    try {
+        game.survival = true;
+        game.phase = 'question';
+        game.current = createQuestion('shuffle');
+        const { q, answer } = game.current;
+        assert('faces' in q.payload && 'sequence' in answer);
+        assert.equal(q.endsAt - q.startedAt, 24000);
+        q.payload.until = 0;
+        game.end = q.endsAt;
+        game.players = [0, 1, 2].map((seat) => ({
+            info: {
+                id: String(seat),
+                nickname: String(seat),
+                seat,
+                isHost: seat === 0,
+                connected: true,
+                status: 'alive',
+            },
+            history: [],
+            locked: 0,
+            token: String(seat),
+        }));
+
+        const [me, other] = game.players;
+        const before = Date.now();
+        game.submit(
+            me,
+            {
+                questionId: q.id,
+                answer: { sequence: [...answer.sequence].reverse() },
+            },
+            (r) =>
+                assert.deepEqual(r, {
+                    ok: true,
+                    result: 'wrong',
+                    lockedUntil: me.locked,
+                }),
+        );
+        assert(me.locked >= before + 6900);
+        assert.equal(game.view(other).you.lockedUntil, null);
+        assert.equal(game.end, q.endsAt);
+        me.locked = 0;
+        game.submit(me, { questionId: q.id, answer }, (r) =>
+            assert.deepEqual(r, { ok: true, result: 'correct' }),
+        );
+        assert.equal(game.phase, 'verdict');
+    } finally {
+        game.destroy();
+    }
+});

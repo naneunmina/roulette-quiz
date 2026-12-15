@@ -1,4 +1,4 @@
-import { guide, brief } from './guide.js';
+import { guide, brief, playTip } from './guide.js';
 import { Trials } from './Trials.js';
 import { reversed, type Trial } from '../../../shared/trials.js';
 import { Arcade } from './Arcade.js';
@@ -9,6 +9,7 @@ import { Contract } from './Contract.js';
 import { Kordle } from './Kordle.js';
 import React, { useEffect, useRef, useState } from 'react';
 import {
+    shuffleDuration,
     inks,
     pigments,
     questionNames,
@@ -44,7 +45,12 @@ export function Puzzle({
     const remaining = Math.max(0, q.endsAt - now);
     const wait = Math.max(0, Math.ceil(((lockedUntil ?? 0) - now) / 1000));
     const covered = q.type === 'shadow' && 'faces' in a && !a.faces[0];
+    const replay = q.type === 'shuffle' && !!wait;
+    const animationStart = replay
+        ? lockedUntil! - shuffleDuration
+        : q.startedAt;
     const preview =
+        replay ||
         covered ||
         ('hideAt' in a && now < a.hideAt) ||
         ('faces' in a && now < a.until);
@@ -52,7 +58,7 @@ export function Puzzle({
     if ('faces' in a) {
         for (const [i, j] of a.swaps.slice(
             0,
-            Math.max(0, Math.floor((now - q.startedAt - 1000) / 620)),
+            Math.max(0, Math.floor((now - animationStart - 1000) / 620)),
         )) {
             [positions[i], positions[j]] = [positions[j], positions[i]];
         }
@@ -187,7 +193,9 @@ export function Puzzle({
             : q.type === 'shuffle'
               ? preview
                   ? '◆와 ★를 따라가세요'
-                  : '◆ → ★ 순서로 두 장을 고르세요'
+                  : sequence.length
+                    ? '이제 ★를 고르세요'
+                    : '◆ → ★ 순서로 두 장을 고르세요'
               : q.type === 'memory'
                 ? preview
                     ? '1부터 9까지 숫자의 위치를 기억하세요'
@@ -212,6 +220,8 @@ export function Puzzle({
                 : '정답입니다! 다른 참가자가 푸는 중이에요.';
     } else if (kordle?.attemptsLeft === 0) {
         status = '여섯 번의 기회를 모두 사용했습니다.';
+    } else if (replay) {
+        status = '오답 · 같은 순서로 다시 섞어요. ◆와 ★를 따라가세요.';
     } else if (preview && wait) {
         status = '오답 · 숫자 순서를 다시 기억하세요.';
     } else if (wait) {
@@ -244,7 +254,7 @@ export function Puzzle({
                     {q.type === 'timing'
                         ? '기회 1회'
                         : q.type === 'bomb'
-                          ? '???'
+                          ? '종료 시각 비공개'
                           : q.type === 'kordle'
                             ? Math.floor(Math.ceil(remaining / 1000) / 60) +
                               ':' +
@@ -267,9 +277,10 @@ export function Puzzle({
                     popoverTarget='trial-help'
                     onMouseDown={(e) => e.preventDefault()}
                 >
-                    ?
+                    게임 방법
                 </button>
             </h2>
+            <div className='play-tip'>{playTip[q.type]}</div>
             <aside
                 id='trial-help'
                 popover='auto'
@@ -321,11 +332,9 @@ export function Puzzle({
                         board={a as Trial}
                         hits={room.you.safeHits}
                         stage={room.you.stage ?? 0}
-                        play={(v) => {
-                            if (!blocked) {
-                                void submit(v);
-                            }
-                        }}
+                        play={(v) =>
+                            blocked ? Promise.resolve(false) : submit(v)
+                        }
                         blocked={blocked}
                         now={now}
                         start={q.startedAt}
@@ -381,7 +390,7 @@ export function Puzzle({
                         )}
                     </>
                 ) : 'faces' in a ? (
-                    <div className={'mind-grid ' + q.type}>
+                    <div key={animationStart} className={'mind-grid ' + q.type}>
                         {a.faces.map((face, i) => (
                             <button
                                 key={i}
@@ -423,7 +432,7 @@ export function Puzzle({
                                 {covered
                                     ? '?'
                                     : q.type === 'shadow' ||
-                                        now - q.startedAt < 1300
+                                        now - animationStart < 1300
                                       ? face
                                       : preview
                                         ? '✧'

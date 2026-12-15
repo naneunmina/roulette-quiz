@@ -1,3 +1,4 @@
+export const shuffleDuration = 6900;
 export type ErrorCode =
     | 'ROOM_NOT_FOUND'
     | 'ROOM_FULL'
@@ -38,7 +39,6 @@ export const questionNames = {
     wires: '전선 연결',
     bomb: '폭탄 돌리기',
     croc: '악어게임',
-    thief: '도둑잡기',
     race: '질주',
     ladder: '행운의 사다리',
     apples: '사과 수확',
@@ -292,7 +292,6 @@ export const seconds: Record<QuestionType, number> = {
     wires: 60,
     bomb: 35,
     croc: 84,
-    thief: 90,
     race: 12,
     ladder: 12,
     apples: 40,
@@ -308,7 +307,7 @@ export const seconds: Record<QuestionType, number> = {
     reaction: 10,
     minority: 12,
     timing: 15,
-    shuffle: 14,
+    shuffle: 24,
     shadow: 14,
     stopwatch: 15,
 };

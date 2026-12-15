@@ -58,11 +58,11 @@ test('첫 판 일반, 연속 역방향 금지, 별도 순환, 2인 제외', () =
             g.next();
             clearTimeout(g.timer);
             assert.equal(reversed(g.upcoming), n === 3 && i % 2 === 1);
-            if (i < 6 && reversed(g.upcoming)) {
+            if (i < 4 && reversed(g.upcoming)) {
                 pool.add(g.upcoming);
             }
         }
-        assert.equal(pool.size, n === 3 ? 3 : 0);
+        assert.equal(pool.size, n === 3 ? 2 : 0);
     }
 });
 for (const type of reverseTypes) {
@@ -187,12 +187,6 @@ test(
                 g.reverseTick();
             } else if (type === 'croc') {
                 assert((await submit(game.active, game.trap)).ok);
-            } else {
-                const hand = game.view(game.active).hand;
-                assert(hand.length >= 4);
-                assert((await submit(game.active, 0)).ok);
-                game.deadline = 0;
-                g.reverseTick();
             }
             assert.equal(g.phase, 'result');
             assert.equal(g.points.get(g.players[game.loser]), 0);
@@ -201,20 +195,10 @@ test(
         }
     },
 );
-test('역방향은 일반 5판부터 30%, 7판부터 확정이며 첫 판과 연속은 제외', () => {
+test('역방향은 고정 10%이며 연속 출제하지 않는다', () => {
     const g = room(3);
-    for (const [count, percent] of [
-        [0, 15],
-        [4, 15],
-        [5, 30],
-        [6, 30],
-        [7, 100],
-        [8, 100],
-    ]) {
-        g.normalRun = count;
-        assert.equal(g.reverseChance, percent);
-    }
-    g.reverseRoll = Game.prototype.reverseRoll.bind(g);
+    assert.equal(g.reverseChance, 10);
+    g.reverseRoll = () => true;
     g.round = 7;
     g.upcoming = 'typing';
     g.next();
