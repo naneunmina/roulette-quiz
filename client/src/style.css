@@ -1701,26 +1701,26 @@ select {
 .arrow-run .arrow-error[role='status'] {
     color: #ff927c;
 }
-:is(.arrow-run, .bomb-panel) .trial-keys {
+.arrow-run .trial-keys {
     display: grid;
     grid-template-columns: repeat(3, 60px);
     justify-content: center;
 }
-:is(.arrow-run, .bomb-panel) .trial-keys button {
+.arrow-run .trial-keys button {
     padding: 6px;
     font-size: 26px;
     min-height: 44px;
 }
-:is(.arrow-run, .bomb-panel) .trial-keys button:first-child {
+.arrow-run .trial-keys button:first-child {
     grid-column: 2;
 }
-:is(.arrow-run, .bomb-panel) .trial-keys button:nth-child(2) {
+.arrow-run .trial-keys button:nth-child(2) {
     grid-area: 2/3;
 }
-:is(.arrow-run, .bomb-panel) .trial-keys button:nth-child(3) {
+.arrow-run .trial-keys button:nth-child(3) {
     grid-area: 2/2;
 }
-:is(.arrow-run, .bomb-panel) .trial-keys button:last-child {
+.arrow-run .trial-keys button:last-child {
     grid-area: 2/1;
 }
 .trial-keys button {
@@ -2116,8 +2116,7 @@ select {
     font-size: 22px;
     margin-right: 12px;
 }
-.bomb-sequence,
-.bomb-roster {
+.bomb-sequence {
     display: flex;
     justify-content: center;
     flex-wrap: wrap;
@@ -2138,20 +2137,6 @@ select {
     color: #96cba6;
     border-color: #59816b;
 }
-.bomb-roster button {
-    min-width: 108px;
-    margin: 0;
-    padding: 10px;
-}
-.bomb-roster button:disabled {
-    opacity: 0.78;
-}
-.bomb-roster button small {
-    display: block;
-    color: inherit;
-    margin-top: 5px;
-    font-size: 13px;
-}
 .bomb-panel {
     padding: 16px;
     border: 1px solid #594638;
@@ -2165,20 +2150,55 @@ select {
 .bomb-panel.mine strong {
     color: #ffbc99;
 }
-.bomb-roster button.holder:disabled {
-    border-color: #f7795c;
-    color: #ff947a;
-    opacity: 1;
+.bomb-roster {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    max-width: 620px;
+    margin: 12px auto 0;
 }
-.bomb-roster button[aria-pressed='true'] {
+.bomb-panel .bomb-roster button {
+    display: grid;
+    grid-template-columns: 28px 1fr 20px;
+    align-items: center;
+    gap: 6px;
+    height: 56px;
+    min-width: 0;
+    margin: 0;
+    padding: 0 12px;
+    font: 600 16px/1.2 var(--ui);
+    border: 1px solid #95745c;
+    border-radius: 8px;
+    background: #281e1a;
+    color: #fff0da;
+}
+.bomb-roster button:last-child:nth-child(odd) {
+    grid-column: 1/-1;
+    width: calc(50% - 5px);
+    justify-self: center;
+}
+.bomb-panel .bomb-roster button:hover {
+    border-color: #ffda98;
+}
+.bomb-panel .bomb-roster button[aria-pressed='true'] {
     background: #ffda98;
     color: #281506;
 }
 .bomb-roster kbd {
     border: 1px solid currentColor;
-    padding: 0 5px;
-    margin-right: 6px;
     border-radius: 4px;
+    font: 600 15px/26px var(--ui);
+}
+.bomb-roster button span {
+    overflow-wrap: anywhere;
+}
+.bomb-panel.mine .bomb-sequence span {
+    width: 84px;
+    font: 700 48px/80px system-ui;
+}
+.bomb-panel.mine .bomb-sequence .next {
+    outline: 2px solid #ffce87;
+    outline-offset: 2px;
 }
 .bomb-panel:not(.mine) .bomb-sequence span {
     font-size: 24px;
