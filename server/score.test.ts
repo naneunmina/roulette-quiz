@@ -248,3 +248,57 @@ test('서바이벌 사다리는 패배 경로 한 명만 역방향 판정을 받
     assert.equal(g.spared, '1');
     assert.equal(g.chancesLeft, 5);
 });
+
+for (const seconds of [150, 12]) {
+    test(
+        '서바이벌 꼬들 잔여 ' +
+            seconds +
+            '초에서 첫 정답 후 최대 30초, 완료자는 좌석 순서로 표시',
+        () => {
+            const g = new Game('WAIT');
+            setup(g, 3);
+            g.scoreMode = false;
+            g.survival = true;
+            g.phase = 'question';
+            g.current = createQuestion('kordle');
+            const { q, answer } = g.current;
+            const before = Date.now();
+            const original = (g.end = q.endsAt = before + seconds * 1000);
+            const solve = (i: number) =>
+                g.submit(g.players[i], { questionId: q.id, answer }, (r) =>
+                    assert.deepEqual(r, { ok: true, result: 'correct' }),
+                );
+            try {
+                solve(2);
+                assert(
+                    g.end >= Math.min(original, before + 30000) &&
+                        g.end <= Math.min(original, Date.now() + 30000),
+                );
+                const deadline = g.end;
+                solve(0);
+                assert.equal(g.end, deadline);
+                const view = g.view(g.players[1]);
+                assert(view.you.canAnswer);
+                assert.equal(view.reveal, null);
+                assert.equal(view.lastOutcome, null);
+                assert.deepEqual(
+                    view.you.completion?.map((x) => [x.id, x.done]),
+                    [
+                        ['0', true],
+                        ['1', false],
+                        ['2', true],
+                    ],
+                );
+                assert.equal(g.view(g.players[2]).you.canAnswer, false);
+                if (seconds === 150) {
+                    solve(1);
+                } else {
+                    g.finishAnswers();
+                }
+                assert.deepEqual(g.outcome, { kind: 'living', winnerId: '2' });
+            } finally {
+                g.destroy();
+            }
+        },
+    );
+}

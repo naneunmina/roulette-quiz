@@ -137,6 +137,10 @@ test(
             assert.equal(g.view(g.players[1]).reveal, null);
             seen.add(q.type);
             async function decide() {
+                if (g.phase === 'question') {
+                    assert(g.solved.has(g.players[0]));
+                    g.finishAnswers();
+                }
                 assert.equal(g.phase, 'verdict');
                 assert.equal(g.living.length, 6 - i);
                 const targetId = g.living.find(
@@ -279,8 +283,8 @@ test(
                 'correct',
             );
             assert.equal(
-                (await c.emitWithAck('answer:submit', data)).error.code,
-                'QUESTION_CLOSED',
+                (await c.emitWithAck('answer:submit', data)).result,
+                'correct',
             );
             await decide();
         }
@@ -999,7 +1003,10 @@ test('야바위 오답자만 2초 동안 잠기고 같은 배치로 재도전한
         game.submit(me, { questionId: q.id, answer }, (r) =>
             assert.deepEqual(r, { ok: true, result: 'correct' }),
         );
-        assert.equal(game.phase, 'verdict');
+        assert.equal(game.phase, 'question');
+        assert(game.view(other).you.canAnswer);
+        game.finishAnswers();
+        assert.equal(game.outcome?.kind, 'living');
     } finally {
         game.destroy();
     }
