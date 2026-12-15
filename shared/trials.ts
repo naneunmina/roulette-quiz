@@ -31,6 +31,7 @@ export type Turn = {
     keys: number[];
     used: number[];
     size: number;
+    lastDraw?: { card: number; paired: boolean; from: number };
     hand: number[];
     counts: number[];
     from: number;
@@ -157,6 +158,7 @@ export function correctLayout(board: Trial, input: TrialInput) {
     if (board.trial === 'circuit') {
         return (
             a.length === 25 &&
+            a[12] === board.tiles[12] &&
             board.tiles.every((t, i) =>
                 [
                     t,

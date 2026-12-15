@@ -105,8 +105,15 @@ export function Fence({
     const loop = singleLoop(lines);
     function toggle(id: number, exclude: boolean) {
         const copy = marks.slice();
-        const value = exclude ? -1 : 1;
-        copy[id] = copy[id] === value ? 0 : value;
+        copy[id] = exclude
+            ? copy[id] === -1
+                ? 0
+                : -1
+            : copy[id] === 0
+              ? 1
+              : copy[id] === 1
+                ? -1
+                : 0;
         setSteps([...steps.slice(-99), copy]);
     }
     return (
@@ -118,7 +125,7 @@ export function Fence({
                     빈칸에는 선 개수 제한이 없어요. 점 사이를 누르면 선을 긋거나
                     지울 수 있어요. 선은 갈라지거나 교차할 수 없어요.
                 </p>
-                <p>우클릭 또는 Shift + 클릭으로 빈 곳에 × 표시</p>
+                <p>왼쪽 클릭 · 선 → × → 지우기</p>
                 <strong role='status'>
                     {matched} / {visible}칸 일치 ·{' '}
                     {over ? '선 개수 초과' : loop ? '고리 완성' : '고리 미완성'}

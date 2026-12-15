@@ -47,14 +47,14 @@ export const questionNames = {
     fence: '울타리 치기',
     typing: '잰말놀이 타이핑',
     kordle: '꼬들',
-    math: '세 장의 계약',
+    math: '세 장의 합',
     reaction: '반응속도',
     oddone: '다른 그림',
     memory: '잔상 기억',
     ink: '잉크의 함정',
     stopwatch: '끝자리 승부',
     minority: '소수결',
-    timing: '눈치게임',
+    timing: '감각의 10초',
     shuffle: '카드 야바위',
     shadow: '그림자 기억',
 } as const;
@@ -112,6 +112,8 @@ export interface QuestionPublic {
 
 export interface YouView {
     safeHits?: import('./trials.js').SafeHit[];
+    raceTime?: number;
+
     stage?: number;
     arcade?: import('./arcade.js').ArcadeView;
     lane?: number;
@@ -165,6 +167,7 @@ export type QuestionPayload =
     | MemoryPrompt
     | InkPrompt;
 export type AnswerPayload =
+    | { elapsed: number }
     | import('./trials.js').TrialInput
     | import('./arcade.js').ArcadeInput
     | { lines: number[] }
@@ -304,7 +307,7 @@ export const seconds: Record<QuestionType, number> = {
     kordle: 150,
     reaction: 10,
     minority: 12,
-    timing: 8,
+    timing: 15,
     shuffle: 14,
     shadow: 14,
     stopwatch: 15,

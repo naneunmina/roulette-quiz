@@ -8,6 +8,7 @@ export class ReverseGame {
     used: number[] = [];
     keys: number[] = [];
     finished: number[] = [];
+    draws = new Map<number, { card: number; paired: boolean; from: number }>();
     hands: number[][];
     size: number;
     trap: number;
@@ -90,6 +91,7 @@ export class ReverseGame {
             used: this.used,
             size: this.size,
             until: this.until,
+            lastDraw: this.draws.get(self),
             hand: this.hands[self] ?? [],
             counts: this.hands.map((h) => h.length),
             from: this.next(),
@@ -143,6 +145,12 @@ export class ReverseGame {
             if (pick >= h.length) {
                 return false;
             }
+            const card = h[pick];
+            this.draws.set(i, {
+                card,
+                paired: this.hands[i].includes(card),
+                from: this.next(),
+            });
             this.receive(i, h.splice(pick, 1)[0]);
             this.collect();
             this.active = this.next();
