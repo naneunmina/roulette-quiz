@@ -888,6 +888,17 @@ select {
     font-weight: 600;
     color: #dbccb9;
 }
+.home form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) max-content;
+    align-items: stretch;
+}
+.home form button {
+    display: grid;
+    place-items: center;
+    padding: 0 1.25em;
+    line-height: 1.25;
+}
 .home fieldset {
     min-inline-size: 0;
 }
@@ -1260,4 +1271,261 @@ select {
     .fence-board {
         width: min(65vw, 36vh);
     }
+}
+.sprint {
+    max-width: 730px;
+    margin: auto;
+}
+.track {
+    height: 96px;
+    margin: 0 36px 24px;
+    border-bottom: 3px solid #ad8553;
+    background: repeating-linear-gradient(
+            90deg,
+            #c3995b 0 1px,
+            transparent 1px 10%
+        )
+        bottom/100% 10px no-repeat;
+    border-right: 4px dashed #fcd691;
+}
+.track div {
+    position: relative;
+    width: 66px;
+    transform: translateX(-50%);
+    transition: left 80ms linear;
+}
+.track svg {
+    stroke: #ffcf82;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    fill: none;
+    color: #ffcf82;
+}
+.sprint button {
+    width: 100%;
+    touch-action: manipulation;
+}
+.ladder-show svg {
+    height: min(40vh, 340px);
+    max-width: 100%;
+    font: 600 16px var(--ui);
+    text-anchor: middle;
+}
+.ladder-show path {
+    fill: none;
+    stroke: #5f5347;
+    stroke-width: 3;
+    stroke-linejoin: round;
+}
+.orchard {
+    display: grid;
+    grid-template-columns: repeat(10, 1fr);
+    width: min(100%, 64vh, 560px);
+    margin: auto;
+    touch-action: none;
+    user-select: none;
+    cursor: crosshair;
+}
+.orchard span {
+    display: grid;
+    place-items: center;
+    aspect-ratio: 1;
+    border: 1px solid #9b6b462b;
+    border-radius: 6px;
+}
+.orchard b {
+    display: grid;
+    place-items: center;
+    width: 81%;
+    height: 77%;
+    background: radial-gradient(ellipse at 36% 16%, #c3473f, #812324 70%);
+    color: #fff4db;
+    border: 1px solid #e8765577;
+    border-radius: 45% 48% 55% 55%;
+    position: relative;
+    font: 600 clamp(18px, 3.5vh, 30px) var(--numbers);
+}
+.orchard b:before {
+    position: absolute;
+    content: '';
+    width: 26%;
+    height: 14%;
+    background: #92ab6b;
+    border-radius: 100% 0;
+    top: -9%;
+    left: 51%;
+    transform: rotate(-9deg);
+}
+.orchard .picked b {
+    visibility: hidden;
+}
+.orchard .marked {
+    background: #edb15b52;
+}
+.orchard .ripe {
+    background: #88dabc7a;
+}
+.orchard .ripe b {
+    background: #205c49;
+}
+.pair-deck {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 9px;
+    max-width: min(41vh, 400px);
+    margin: auto;
+}
+.pair-deck button {
+    aspect-ratio: 0.89;
+    min-width: 0;
+    background: repeating-linear-gradient(
+        45deg,
+        #442323 0 5px,
+        #492929 5px 7px
+    );
+    color: #cf9965;
+    border: 1px solid #b28d62;
+    box-shadow:
+        inset 0 0 0 4px #2a1616,
+        inset 0 0 0 5px #8f6847;
+    font: clamp(23px, 5vh, 48px) Georgia;
+    padding: 3px;
+}
+.pair-deck .turned {
+    background: #efd3a5;
+    color: #271411;
+    opacity: 1;
+}
+.pair-deck .cleared {
+    background: #19231d;
+    color: #94d3a6;
+    opacity: 0.55;
+}
+.block-game {
+    display: grid;
+    grid-template-columns: 1.25fr 1fr;
+    align-items: center;
+    gap: 26px;
+}
+.block-game svg {
+    max-height: 43vh;
+    width: 100%;
+}
+.block-game form {
+    margin-top: 18px;
+}
+.block-game input {
+    min-width: 0;
+}
+.block-game button {
+    white-space: nowrap;
+}
+@media (max-width: 780px) {
+    .block-game {
+        grid-template-columns: 1fr;
+        gap: 4px;
+    }
+    .block-game svg {
+        height: 28vh;
+    }
+    .orchard b {
+        font-size: 16px;
+    }
+}
+.live-rivals {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+    margin: 6px auto 10px;
+    font-size: 13px;
+    color: #edcfa8;
+}
+.live-rivals span {
+    background: #241d19;
+    border: 1px solid #705443;
+    border-radius: 5px;
+    padding: 4px 8px;
+}
+.live-rivals progress {
+    height: 5px;
+    margin: 3px 0;
+    accent-color: #d5a464;
+}
+.sprint button {
+    min-width: 115px;
+    margin: 4px;
+}
+.modes button {
+    width: 48%;
+    opacity: 1;
+}
+.modes button[aria-pressed='true'] {
+    border-color: #cd7666;
+    background: #612120;
+    color: white;
+}
+.modes p {
+    font-size: 14px;
+    line-height: 1.5;
+}
+.scores {
+    width: min(420px, 100%);
+    margin: 12px auto;
+    font-variant-numeric: tabular-nums;
+}
+.scores > div {
+    display: grid;
+    grid-template-columns: 1fr 90px 76px;
+    align-items: center;
+    text-align: right;
+    border-bottom: 1px solid #ffffff26;
+    padding: 6px;
+}
+.scores span {
+    text-align: left;
+}
+.scores small {
+    color: #e9b385;
+}
+.modes .round-picker {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    margin: 10px auto;
+}
+.round-picker select {
+    width: 100px;
+    padding: 6px;
+    background: #201917;
+    color: #fff4e6;
+    border: 1px solid #88685c;
+    border-radius: 4px;
+}
+.scores em {
+    display: inline-block;
+    font: 600 13px var(--numbers);
+    margin-left: 6px;
+    animation: rank-shift 0.4s ease-out;
+}
+.scores .rise {
+    color: #9ad9b8;
+}
+.scores .fall {
+    color: #f58c78;
+}
+@keyframes rank-shift {
+    from {
+        opacity: 0;
+        transform: translateY(6px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+.lane-pick button {
+    margin: 4px;
+    min-width: 72px;
 }
