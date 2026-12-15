@@ -244,40 +244,84 @@ export function Trials({
                     </>
                 ) : (
                     <>
-                        <p>
-                            {turn.names
-                                .map(
-                                    (n, i) =>
-                                        n +
-                                        ' ' +
-                                        (turn.counts[i]
+                        <div className='theft'>
+                            <div className='hand-counts'>
+                                {turn.names.map((n, i) => (
+                                    <span
+                                        key={i}
+                                        className={
+                                            i === turn.active ? 'active' : ''
+                                        }
+                                    >
+                                        {i === turn.self ? '나' : n} ·{' '}
+                                        {turn.counts[i]
                                             ? turn.counts[i] + '장'
-                                            : '완료'),
-                                )
-                                .join(' · ')}
-                        </p>
-                        <p>{turn.names[turn.from]}의 카드 한 장을 뽑습니다.</p>
-                        {cells(turn.counts[turn.from]).map((i) => (
-                            <button
-                                key={i}
-                                disabled={!mine}
-                                onClick={() => pick(i)}
-                            >
-                                ✦ {i + 1}
-                            </button>
-                        ))}
-                        {turn.self >= 0 && (
-                            <p>
-                                내 패 ·
-                                {turn.hand
-                                    .map((n) => (n === -1 ? '저주' : n + 1))
-                                    .join(' · ') || '완료'}
-                            </p>
-                        )}
-                        <p>
-                            같은 숫자는 사라집니다. 마지막에 저주 카드를 가진
-                            사람이 패배합니다.
-                        </p>
+                                            : '완료'}
+                                    </span>
+                                ))}
+                            </div>
+                            <h3>
+                                {mine
+                                    ? turn.names[turn.from] +
+                                      '의 뒷면 카드 한 장을 클릭하세요'
+                                    : turn.names[turn.active] +
+                                      ' → ' +
+                                      (turn.self === turn.from
+                                          ? '내 패'
+                                          : turn.names[turn.from] + '의 패') +
+                                      '에서 뽑는 중'}
+                            </h3>
+                            <div className='draw-pile'>
+                                {cells(turn.counts[turn.from]).map((i) => (
+                                    <button
+                                        key={i}
+                                        disabled={!mine}
+                                        aria-label={i + 1 + '번째 카드 뽑기'}
+                                        onClick={() => pick(i)}
+                                    >
+                                        ✦
+                                    </button>
+                                ))}
+                            </div>
+                            {turn.self >= 0 && (
+                                <>
+                                    <p role='status'>
+                                        {turn.lastDraw
+                                            ? turn.names[turn.lastDraw.from] +
+                                              '에게서 ' +
+                                              (turn.lastDraw.card === -1
+                                                  ? '저주 카드'
+                                                  : turn.lastDraw.card +
+                                                    1 +
+                                                    '번') +
+                                              ' 획득 · ' +
+                                              (turn.lastDraw.paired
+                                                  ? '짝 완성! 두 장 제거'
+                                                  : '내 패에 추가')
+                                            : '같은 숫자는 자동으로 사라져요. 끝까지 저주 카드를 들고 있으면 패배해요.'}
+                                    </p>
+                                    <div className='my-hand'>
+                                        내 패{' '}
+                                        {turn.hand.length
+                                            ? turn.hand.map((n) => (
+                                                  <b
+                                                      key={n}
+                                                      className={
+                                                          n === -1
+                                                              ? 'cursed-card'
+                                                              : ''
+                                                      }
+                                                  >
+                                                      {n === -1
+                                                          ? '저주'
+                                                          : n + 1}
+                                                  </b>
+                                              ))
+                                            : ' · 모두 비웠어요'}
+                                    </div>
+                                </>
+                            )}
+                        </div>
                     </>
                 )}
                 {board.trial !== 'bomb' && (
@@ -294,7 +338,12 @@ export function Trials({
                     {layout.map((mask, i) => (
                         <button
                             key={i}
-                            aria-label={i + 1 + '번 회로 회전'}
+                            disabled={i === 12}
+                            aria-label={
+                                i === 12
+                                    ? '중앙 전원 고정'
+                                    : i + 1 + '번 회로 회전'
+                            }
                             className={network.active.has(i) ? 'lit' : ''}
                             onClick={() => {
                                 const next = layout.slice();
@@ -330,8 +379,8 @@ export function Trials({
                     ))}
                 </div>
                 <p>
-                    클릭으로 회전 · 중앙 전원에 연결된 칸 {network.active.size}{' '}
-                    / 25 · 열린 끝이 없어야 합니다.
+                    중앙 전원 고정 · 연결된 칸 {network.active.size} / 25 · 열린
+                    끝이 없어야 합니다.
                 </p>
             </>
         );

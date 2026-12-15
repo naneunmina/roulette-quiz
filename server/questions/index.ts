@@ -148,7 +148,7 @@ function generateQuestion(
         case 'minority':
         case 'timing':
             q.payload = {
-                range: type === 'minority' ? 2 : 8,
+                range: type === 'minority' ? 2 : 1,
             };
             break;
         case 'shadow':
@@ -158,24 +158,30 @@ function generateQuestion(
                 ? shuffle(12)
                       .slice(0, 8)
                       .map((i) => '◆★♣♠◉▲✚☾✦●☀☂'[i])
-                : ['◆', '·', '·', '·'];
+                : shuffle(5).map((i) => ['◆', '★', '·', '·', '·'][i]);
             const swaps: number[][] = [];
-            let index = shadow ? randomInt(8) : 0;
-            if (!shadow) {
-                for (let i = 0; i < 5; i++) {
-                    const pair = shuffle(4).slice(0, 2);
-                    swaps.push(pair);
-                    if (pair.includes(index)) {
-                        index = pair.find((x) => x !== index)!;
-                    }
+            if (shadow) {
+                answer = { index: randomInt(8) };
+            } else {
+                const order = faces.slice();
+                for (let step = 0; step < 8; step++) {
+                    const last = swaps.at(-1);
+                    const target = step % 2 ? '★' : '◆';
+                    const i = order.indexOf(target);
+                    const j = shuffle(5).find(
+                        (k) =>
+                            k !== i && !(last?.includes(i) && last.includes(k)),
+                    )!;
+                    swaps.push([i, j]);
+                    [order[i], order[j]] = [order[j], order[i]];
                 }
+                answer = { sequence: [order.indexOf('◆'), order.indexOf('★')] };
             }
             q.payload = {
                 faces,
                 swaps,
-                until: startedAt + (shadow ? 4300 : 5200),
+                until: startedAt + (shadow ? 4300 : 6900),
             };
-            answer = { index };
             break;
         }
         case 'stopwatch':
@@ -324,15 +330,22 @@ export function grade(
     if (
         'sequence' in key &&
         'sequence' in a &&
-        'hideAt' in payload &&
-        Date.now() >= payload.hideAt
+        (('hideAt' in payload && Date.now() >= payload.hideAt) ||
+            ('faces' in payload &&
+                q.type === 'shuffle' &&
+                Date.now() >= payload.until))
     ) {
         const seq = a.sequence;
         if (
             Array.isArray(seq) &&
             seq.length === key.sequence.length &&
             new Set(seq).size === seq.length &&
-            seq.every((n) => Number.isInteger(n) && n >= 0 && n < 9)
+            seq.every(
+                (n) =>
+                    Number.isInteger(n) &&
+                    n >= 0 &&
+                    n < (q.type === 'shuffle' ? 5 : 9),
+            )
         ) {
             return key.sequence.every((n, i) => n === seq[i]);
         }

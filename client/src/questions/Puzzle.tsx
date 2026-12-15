@@ -48,11 +48,11 @@ export function Puzzle({
         covered ||
         ('hideAt' in a && now < a.hideAt) ||
         ('faces' in a && now < a.until);
-    const positions = [0, 1, 2, 3];
+    const positions = [0, 1, 2, 3, 4];
     if ('faces' in a) {
         for (const [i, j] of a.swaps.slice(
             0,
-            Math.max(0, Math.floor((now - q.startedAt - 900) / 700)),
+            Math.max(0, Math.floor((now - q.startedAt - 1000) / 620)),
         )) {
             [positions[i], positions[j]] = [positions[j], positions[i]];
         }
@@ -186,8 +186,8 @@ export function Puzzle({
                   : '바뀐 기호를 찾으세요'
             : q.type === 'shuffle'
               ? preview
-                  ? '다이아몬드를 따라가세요'
-                  : '다이아몬드는 어디에 있을까요?'
+                  ? '◆와 ★를 따라가세요'
+                  : '◆ → ★ 순서로 두 장을 고르세요'
               : q.type === 'memory'
                 ? preview
                     ? '1부터 9까지 숫자의 위치를 기억하세요'
@@ -197,7 +197,14 @@ export function Puzzle({
     if (!remaining) {
         status = '시간 종료';
     } else if (room.you.choice !== undefined) {
-        status = '내 선택 ' + room.you.choice + ' · 다른 참가자를 기다리는 중';
+        status =
+            q.type === 'timing'
+                ? (room.you.choice < 10000
+                      ? '이번 라운드 실격 · '
+                      : '기록 확정 · ') +
+                  (room.you.choice / 1000).toFixed(3) +
+                  '초'
+                : '내 선택 ' + room.you.choice + ' · 다른 참가자를 기다리는 중';
     } else if (room.you.solved || room.you.practiceSolved) {
         status =
             q.type === 'safe'
@@ -229,20 +236,26 @@ export function Puzzle({
                 {curseActive && (
                     <small>저주 유지 중 · 연습 참여 · 승부 제외</small>
                 )}
-                <strong className={remaining <= 5000 ? 'urgent' : ''}>
-                    {q.type === 'bomb'
-                        ? '???'
-                        : q.type === 'kordle'
-                          ? Math.floor(Math.ceil(remaining / 1000) / 60) +
-                            ':' +
-                            String(Math.ceil(remaining / 1000) % 60).padStart(
-                                2,
-                                '0',
-                            )
-                          : Math.ceil(remaining / 1000) + '초'}
+                <strong
+                    className={
+                        q.type !== 'timing' && remaining <= 5000 ? 'urgent' : ''
+                    }
+                >
+                    {q.type === 'timing'
+                        ? '기회 1회'
+                        : q.type === 'bomb'
+                          ? '???'
+                          : q.type === 'kordle'
+                            ? Math.floor(Math.ceil(remaining / 1000) / 60) +
+                              ':' +
+                              String(Math.ceil(remaining / 1000) % 60).padStart(
+                                  2,
+                                  '0',
+                              )
+                            : Math.ceil(remaining / 1000) + '초'}
                 </strong>
             </div>
-            {q.type !== 'bomb' && (
+            {q.type !== 'bomb' && q.type !== 'timing' && (
                 <progress max={q.endsAt - q.startedAt} value={remaining} />
             )}
             <h2>
@@ -278,6 +291,7 @@ export function Puzzle({
             </aside>
             {!!room.you.rivals?.length &&
                 !reversed(q.type) &&
+                q.type !== 'timing' &&
                 q.type !== 'ladder' && (
                     <div className='live-rivals'>
                         {room.you.rivals.map((r, i) => (
@@ -337,43 +351,30 @@ export function Puzzle({
                     />
                 ) : 'clues' in a ? (
                     <Fence clues={a.clues} send={(lines) => send({ lines })} />
+                ) : q.type === 'timing' ? (
+                    <BlindTimer
+                        initial={room.serverNow - q.startedAt}
+                        disabled={blocked}
+                        record={room.you.choice}
+                        stop={(elapsed) => void send({ elapsed })}
+                    />
                 ) : 'range' in a ? (
                     <>
                         <div className={'mind-grid ' + q.type}>
-                            {Array.from(
-                                { length: q.type === 'timing' ? 1 : a.range },
-                                (_, index) => (
-                                    <button
-                                        key={index}
-                                        aria-pressed={
-                                            room.you.choice === index + 1
-                                        }
-                                        onClick={() => send({ index })}
-                                    >
-                                        {q.type === 'timing'
-                                            ? Math.min(
-                                                  8,
-                                                  Math.max(
-                                                      1,
-                                                      Math.floor(
-                                                          (now - q.startedAt) /
-                                                              1000,
-                                                      ) + 1,
-                                                  ),
-                                              ) + '초 · 지금 선택'
-                                            : q.type === 'minority'
-                                              ? index + 1 + '번 문'
-                                              : index + 1}
-                                    </button>
-                                ),
-                            )}
+                            {Array.from({ length: a.range }, (_, index) => (
+                                <button
+                                    key={index}
+                                    aria-pressed={room.you.choice === index + 1}
+                                    onClick={() => send({ index })}
+                                >
+                                    {index + 1}번 문
+                                </button>
+                            ))}
                         </div>
                         <p>
-                            {q.type === 'minority'
-                                ? room.scoreMode
-                                    ? '소수 쪽 전원이 100점입니다. 동수나 몰표는 0점입니다.'
-                                    : '한쪽에 몰리거나 동수면 무승부입니다. 적은 쪽에서 먼저 선택한 사람이 이깁니다.'
-                                : '서버 기준 1초 단위로 기록합니다. 같은 초에 누르면 무효입니다.'}
+                            {room.scoreMode
+                                ? '소수 쪽 전원이 100점입니다. 동수나 몰표는 0점입니다.'
+                                : '동수나 몰표는 무승부입니다. 소수 쪽에서 먼저 선택한 사람이 이깁니다.'}{' '}
                         </p>
                         {!room.survival && !room.scoreMode && (
                             <small>가상 참가자 3명과 연습 중</small>
@@ -395,23 +396,40 @@ export function Puzzle({
                                           }
                                         : undefined
                                 }
-                                onClick={() =>
-                                    send({
-                                        index:
-                                            q.type === 'shuffle'
-                                                ? positions.indexOf(i)
-                                                : i,
-                                    })
+                                aria-pressed={
+                                    q.type === 'shuffle'
+                                        ? sequence.includes(
+                                              positions.indexOf(i),
+                                          )
+                                        : undefined
                                 }
+                                onClick={() => {
+                                    if (q.type === 'shadow') {
+                                        void send({ index: i });
+                                        return;
+                                    }
+                                    const slot = positions.indexOf(i);
+                                    if (sequence[0] === slot) {
+                                        choose([]);
+                                    } else if (sequence.length) {
+                                        void send({
+                                            sequence: [sequence[0], slot],
+                                        });
+                                    } else {
+                                        choose([slot]);
+                                    }
+                                }}
                             >
                                 {covered
                                     ? '?'
                                     : q.type === 'shadow' ||
-                                        now - q.startedAt < 1100
+                                        now - q.startedAt < 1300
                                       ? face
                                       : preview
                                         ? '✧'
-                                        : positions.indexOf(i) + 1}
+                                        : sequence[0] === positions.indexOf(i)
+                                          ? '◆'
+                                          : positions.indexOf(i) + 1}
                             </button>
                         ))}
                     </div>
@@ -586,5 +604,79 @@ export function Puzzle({
                 )}
             </div>
         </>
+    );
+}
+
+function BlindTimer({
+    initial,
+    disabled,
+    record,
+    stop,
+}: {
+    initial: number;
+    disabled: boolean;
+    record?: number;
+    stop: (ms: number) => void;
+}) {
+    const [origin] = useState(() => performance.now() - initial);
+    const [elapsed, setElapsed] = useState(initial);
+    useEffect(() => {
+        if (record !== undefined) {
+            return;
+        }
+        let frame = 0;
+        function tick() {
+            const t = performance.now() - origin;
+            setElapsed(t);
+            if (t < 5000) {
+                frame = requestAnimationFrame(tick);
+            }
+        }
+        tick();
+        return () => cancelAnimationFrame(frame);
+    }, [origin, record]);
+    function press() {
+        if (!disabled && record === undefined) {
+            stop(Math.floor(performance.now() - origin));
+        }
+    }
+    useEffect(() => {
+        function key(e: KeyboardEvent) {
+            if (
+                e.code === 'Space' &&
+                !e.isComposing &&
+                !e.altKey &&
+                !e.ctrlKey &&
+                !e.metaKey
+            ) {
+                e.preventDefault();
+                if (!e.repeat) {
+                    press();
+                }
+            }
+        }
+        window.addEventListener('keydown', key);
+        return () => window.removeEventListener('keydown', key);
+    });
+    return (
+        <div className='blind-game'>
+            <div className='blind-time'>
+                {record !== undefined
+                    ? (record / 1000).toFixed(3)
+                    : elapsed >= 5000
+                      ? '—.——'
+                      : (Math.floor(elapsed / 10) / 100).toFixed(2)}
+            </div>
+            <p>
+                5초부터 시간은 가려져요. 10초 전에 멈추면 이번 판은 실격입니다.
+            </p>
+            <button className='primary' onClick={press}>
+                {record === undefined
+                    ? '멈추기 · Space'
+                    : record < 10000
+                      ? '실격'
+                      : '기록 완료'}
+            </button>
+        </div>
     );
 }

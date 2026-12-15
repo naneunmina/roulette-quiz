@@ -42,7 +42,8 @@ export function Sound({ room }: { room: Match | null }) {
     }, [enabled]);
     const duel = room?.duel;
     const players = room?.players.length;
-    const phaseEnd = room?.phaseEndsAt;
+    const phaseEnd =
+        room?.question?.type === 'timing' ? undefined : room?.phaseEndsAt;
     const question =
         room?.question?.id ??
         (room?.phase === 'verdict' || room?.phase === 'cursing'

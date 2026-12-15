@@ -223,7 +223,7 @@ test(
                 continue;
             }
             if ('range' in q.payload) {
-                g.choices.set(g.players[0], 1);
+                g.choices.set(g.players[0], q.type === 'timing' ? 10000 : 1);
                 if (q.type === 'minority') {
                     g.choices.set(g.players[1], 2);
                     g.choices.set(g.players[2], 2);
@@ -566,7 +566,7 @@ test('꼬들 연속 추측에는 잠금이 없고 중복·형식 오류는 기�
     }
 });
 
-test('세 장의 계약은 합이 같은 다른 조합도 인정하고 중복과 없는 카드를 거절한다', () => {
+test('세 장의 합은 합이 같은 다른 조합도 인정하고 중복과 없는 카드를 거절한다', () => {
     const { q } = createQuestion('math');
     q.payload = { cards: [1, 2, 3, 4, 5, 6, 7, 8, 9], target: 12 };
     const answer = { chosen: [1, 2, 9] };
@@ -687,17 +687,17 @@ test('자기 자신을 선택할 수 있고, 확정하지 않으면 아무도 �
     }
 });
 
-test('소수결과 눈치게임는 중복과 무승부를 구분한다', () => {
+test('소수결 무승부와 10초 경계 기록을 판정한다', () => {
     assert.equal(resolveChoices([1, 1, 2], true), 2);
     assert.equal(resolveChoices([1, 2], true), undefined);
     assert.equal(resolveChoices([2, 2], true), undefined);
-    assert.equal(resolveChoices([1, 1, 5, 3], false), 3);
-    assert.equal(resolveChoices([1, 1], false), undefined);
+    assert.equal(resolveChoices([9999, 10001, 10000], false), 10000);
+    assert.equal(resolveChoices([], false), undefined);
 });
 test('카드와 그림자는 공개 전 제출을 받지 않고 공개 후 위치를 검증한다', () => {
     for (const type of ['shadow', 'shuffle'] as const) {
         const { q, answer } = createQuestion(type);
-        assert('faces' in q.payload && 'index' in answer);
+        assert('faces' in q.payload);
         assert.equal(grade(q, answer, answer), undefined);
         q.payload.until = 0;
         assert.equal(grade(q, answer, answer), true);
@@ -706,11 +706,22 @@ test('카드와 그림자는 공개 전 제출을 받지 않고 공개 후 위�
             undefined,
         );
         if (type === 'shuffle') {
-            const cards = [0, 1, 2, 3];
+            const cards = [...q.payload.faces];
+            assert.equal(cards.length, 5);
+            assert.equal(q.payload.swaps.length, 8);
             for (const [a, b] of q.payload.swaps) {
                 [cards[a], cards[b]] = [cards[b], cards[a]];
             }
-            assert.equal(cards.indexOf(0), answer.index);
+            assert.deepEqual(answer, {
+                sequence: [cards.indexOf('◆'), cards.indexOf('★')],
+            });
+            assert.equal(grade(q, answer, { sequence: [0, 0] }), undefined);
+            assert.equal(
+                grade(q, answer, {
+                    sequence: [cards.indexOf('★'), cards.indexOf('◆')],
+                }),
+                false,
+            );
         }
     }
 });
@@ -833,15 +844,16 @@ test('두 명으로 시작하거나 결전에 진입해도 13종만 반복 출�
         assert(g.allowedQuestions().includes('timing'));
         assert(g.allowedQuestions().includes('minority'));
         g.players[2].info.connected = false;
-        assert(!g.allowedQuestions().includes('timing'));
+        assert(g.allowedQuestions().includes('timing'));
         assert(!g.allowedQuestions().includes('minority'));
         g.players[2].info.connected = true;
-        g.remaining = ['timing'];
+        g.remaining = ['minority'];
         g.next();
-        assert.equal(g.upcoming, 'timing');
+        assert.equal(g.upcoming, 'minority');
         g.remove(g.players[2]);
         assert(g.duel);
         const expected = [
+            'timing',
             'arrows',
             'safe',
             'circuit',
@@ -863,7 +875,7 @@ test('두 명으로 시작하거나 결전에 진입해도 13종만 반복 출�
         ].sort();
         assert.deepEqual(g.allowedQuestions().sort(), expected);
         clearTimeout(g.timer);
-        g.remaining = ['timing', 'minority', 'kordle'];
+        g.remaining = ['minority', 'kordle'];
         for (let n = 0; n < 3; n++) {
             const seen = new Set<string>();
             for (let i = 0; i < expected.length; i++) {
