@@ -51,14 +51,17 @@ export function makeTrial(type: Trial['trial']): {
             }
         }
         visit(12);
-        const shuffled = tiles.map((t) => {
+        const shuffled = tiles.map((t, i) => {
+            if (i === 12) {
+                return t;
+            }
             for (let i = randomInt(4); i > 0; i--) {
                 t = rotate(t);
             }
             return t;
         });
         if (power(shuffled).complete) {
-            const i = shuffled.findIndex((t) => rotate(t) !== t);
+            const i = shuffled.findIndex((t, i) => i !== 12 && rotate(t) !== t);
             shuffled[i] = rotate(shuffled[i]);
         }
         return {

@@ -1046,18 +1046,16 @@ select {
 .mind-grid.minority {
     grid-template-columns: 1fr 1fr;
 }
-.mind-grid.timing {
-    grid-template-columns: 1fr;
-}
-.mind-grid.shadow,
-.mind-grid.shuffle {
+.mind-grid.shadow {
     grid-template-columns: repeat(4, 1fr);
 }
 .mind-grid.shuffle {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    max-width: 660px;
     gap: 0;
 }
 .mind-grid.shuffle button {
-    transition: transform 0.46s ease-in-out;
+    transition: transform 0.38s ease-in-out;
     min-height: clamp(84px, 20vh, 164px);
     box-shadow:
         inset 0 0 0 5px #211812,
@@ -1994,4 +1992,81 @@ select {
     .rule-layout nav button {
         white-space: normal;
     }
+}
+.trial-grid.circuit button:nth-child(13) {
+    opacity: 1;
+    background: #6b461a;
+    color: #ffda76;
+    border: 2px solid #ffc966;
+    cursor: default;
+}
+.blind-game {
+    max-width: 540px;
+    margin: 0 auto;
+}
+.blind-time {
+    font: 600 clamp(72px, 12vh, 124px) var(--numbers);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.04em;
+    color: #efd09a;
+}
+.blind-game .primary {
+    margin-top: 14px;
+    background: #93362c;
+    color: #fff5e9;
+}
+.hand-counts,
+.my-hand,
+.draw-pile {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+}
+.hand-counts span {
+    padding: 5px 10px;
+    color: #c2ac92;
+    border: 1px solid #544437;
+    border-radius: 5px;
+    font-size: 14px;
+}
+.hand-counts .active {
+    background: #e4c18b;
+    color: #22180e;
+}
+.theft h3 {
+    margin: 12px auto;
+}
+.theft .draw-pile button,
+.my-hand b {
+    display: grid;
+    place-items: center;
+    width: clamp(50px, 8vh, 90px);
+    aspect-ratio: 0.72;
+    border: 1px solid #cd9e69;
+    background: repeating-linear-gradient(
+        45deg,
+        #4c2424 0 6px,
+        #351919 6px 9px
+    );
+    box-shadow:
+        inset 0 0 0 4px #241510,
+        inset 0 0 0 5px #987653;
+    color: #f6cd8d;
+    transition: transform 0.15s;
+}
+.draw-pile button:enabled:hover {
+    transform: translateY(-6px);
+}
+.my-hand b {
+    width: clamp(42px, 6vh, 68px);
+    background: #efdbb7;
+    color: #271a11;
+    font-size: 20px;
+}
+.my-hand .cursed-card {
+    background: #851923;
+    color: white;
+    font-size: 15px;
 }

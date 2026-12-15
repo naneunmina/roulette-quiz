@@ -749,6 +749,16 @@ export function Lobby() {
                                 )}
                             {room.phase === 'result' && (
                                 <>
+                                    {room.you.raceTime !== undefined &&
+                                        room.scoreMode && (
+                                            <p>
+                                                내 완주 기록 ·{' '}
+                                                {(
+                                                    room.you.raceTime / 1000
+                                                ).toFixed(3)}
+                                                초
+                                            </p>
+                                        )}
                                     {room.you.safeHits && (
                                         <p>
                                             <span className='safe-track'>
@@ -808,38 +818,53 @@ export function Lobby() {
                                                             ) &&
                                                             !room.skipped
                                                           ? '역방향 라운드 종료'
-                                                          : room.skipped
-                                                            ? '정답 확인'
-                                                            : arcade &&
-                                                                !room.survival
-                                                              ? payload.kind ===
-                                                                'ladder'
-                                                                  ? '사다리 추첨 결과'
-                                                                  : '내 기록'
-                                                              : room.you.kordle
-                                                                      ?.attemptsLeft ===
-                                                                  0
-                                                                ? '추측 기회 소진'
-                                                                : outcome?.kind ===
-                                                                    'living'
-                                                                  ? room.survival
-                                                                      ? '선택 종료 · 탈락 없음'
-                                                                      : room.you
-                                                                              .choice !==
-                                                                          undefined
-                                                                        ? '승리'
+                                                          : last.current
+                                                                  ?.type ===
+                                                                  'timing' &&
+                                                              !room.skipped
+                                                            ? room.you
+                                                                  .choice ===
+                                                              undefined
+                                                                ? '시간 초과'
+                                                                : room.you
+                                                                        .choice <
+                                                                    10000
+                                                                  ? '이번 라운드 실격'
+                                                                  : '기록 확정'
+                                                            : room.skipped
+                                                              ? '정답 확인'
+                                                              : arcade &&
+                                                                  !room.survival
+                                                                ? payload.kind ===
+                                                                  'ladder'
+                                                                    ? '사다리 추첨 결과'
+                                                                    : '내 기록'
+                                                                : room.you
+                                                                        .kordle
+                                                                        ?.attemptsLeft ===
+                                                                    0
+                                                                  ? '추측 기회 소진'
+                                                                  : outcome?.kind ===
+                                                                      'living'
+                                                                    ? room.survival
+                                                                        ? '선택 종료 · 탈락 없음'
                                                                         : room
                                                                                 .you
-                                                                                .safeHits
-                                                                          ? '금고 기록 확정'
-                                                                          : '정답입니다'
-                                                                  : room.you
-                                                                          .choice !==
-                                                                      undefined
-                                                                    ? room.survival
-                                                                        ? '승자 없음'
-                                                                        : '가상 참가자와 승부 종료'
-                                                                    : '시간 종료'}
+                                                                                .choice !==
+                                                                            undefined
+                                                                          ? '승리'
+                                                                          : room
+                                                                                  .you
+                                                                                  .safeHits
+                                                                            ? '금고 기록 확정'
+                                                                            : '정답입니다'
+                                                                    : room.you
+                                                                            .choice !==
+                                                                        undefined
+                                                                      ? room.survival
+                                                                          ? '승자 없음'
+                                                                          : '가상 참가자와 승부 종료'
+                                                                      : '시간 종료'}
                                             </h2>
                                             {room.survival && (
                                                 <b>
@@ -907,29 +932,43 @@ export function Lobby() {
                                                 ' · '}
                                         {room.you.choice !== undefined && (
                                             <strong>
-                                                내 선택 {room.you.choice} ·{' '}
+                                                {last.current?.type === 'timing'
+                                                    ? (room.you.choice < 10000
+                                                          ? '실격 '
+                                                          : '내 기록 ') +
+                                                      (
+                                                          room.you.choice / 1000
+                                                      ).toFixed(3) +
+                                                      '초'
+                                                    : '내 선택 ' +
+                                                      room.you.choice}{' '}
+                                                ·{' '}
                                             </strong>
                                         )}
-                                        {payload && 'trial' in payload
+                                        {last.current?.type === 'timing'
                                             ? solution
-                                                ? '결과 · ' + solution
-                                                : ''
-                                            : solution !== undefined
-                                              ? (arcade
-                                                    ? '결과 · '
-                                                    : room.you.watch
-                                                      ? '최고 기록 · '
-                                                      : reveal &&
-                                                          'chosen' in reveal
-                                                        ? '가능한 조합 · '
+                                            : payload && 'trial' in payload
+                                              ? solution
+                                                  ? '결과 · ' + solution
+                                                  : ''
+                                              : solution !== undefined
+                                                ? (arcade
+                                                      ? '결과 · '
+                                                      : room.you.watch
+                                                        ? '최고 기록 · '
                                                         : reveal &&
-                                                            'text' in reveal &&
-                                                            room.you.choice !==
-                                                                undefined
-                                                          ? '전체 선택 · '
-                                                          : '정답 · ') +
-                                                solution
-                                              : '반응속도 라운드 종료'}
+                                                            'chosen' in reveal
+                                                          ? '가능한 조합 · '
+                                                          : reveal &&
+                                                              'text' in
+                                                                  reveal &&
+                                                              room.you
+                                                                  .choice !==
+                                                                  undefined
+                                                            ? '전체 선택 · '
+                                                            : '정답 · ') +
+                                                  solution
+                                                : '반응속도 라운드 종료'}
                                     </p>
                                 </>
                             )}
