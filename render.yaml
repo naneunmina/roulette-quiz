@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: roulette-quiz
+    runtime: node
+    plan: free
+    numInstances: 1
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: 20.19.5
+      - key: HUSKY
+        value: "0"
