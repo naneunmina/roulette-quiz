@@ -199,6 +199,8 @@ export function Puzzle({
                     ? '1부터 9까지 숫자의 위치를 기억하세요'
                     : '1부터 9까지 순서대로 누르세요'
                 : brief[q.type];
+    const completion = room.you.completion;
+    const doneCount = completion?.filter((x) => x.done).length ?? 0;
     let status = hint;
     if (!remaining) {
         status = '시간 종료';
@@ -296,6 +298,42 @@ export function Puzzle({
                 <p>{guide[q.type]}</p>
                 <small>설명을 보는 동안에도 시간은 흘러요.</small>
             </aside>
+            {completion && (
+                <div className='live-rivals completion' aria-live='polite'>
+                    <b>
+                        완료 {doneCount} / {completion.length}
+                    </b>
+                    {completion.map((x) => {
+                        const player = room.players.find((p) => p.id === x.id);
+                        return (
+                            <span
+                                key={x.id}
+                                className={x.done ? 'finished' : ''}
+                            >
+                                {player?.nickname}
+                                {x.id === room.you.playerId
+                                    ? ' (나)'
+                                    : ''} ·{' '}
+                                {x.done
+                                    ? '✓ 완료'
+                                    : x.exhausted
+                                      ? '기회 소진'
+                                      : !player?.connected
+                                        ? '연결 끊김'
+                                        : '진행 중'}
+                            </span>
+                        );
+                    })}
+                    {room.you.solveTime !== undefined && (
+                        <b>
+                            내 기록 {(room.you.solveTime / 1000).toFixed(2)}초
+                        </b>
+                    )}
+                    {q.type === 'kordle' && doneCount > 0 && (
+                        <b>첫 정답 제출 · 남은 시간 최대 30초</b>
+                    )}
+                </div>
+            )}
             {!!room.you.rivals?.length &&
                 !reversed(q.type) &&
                 q.type !== 'timing' && (

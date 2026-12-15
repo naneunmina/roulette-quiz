@@ -2321,3 +2321,11 @@ main:has(> .room-chat) {
     font: 700 32px var(--numbers);
     margin-left: 8px;
 }
+.live-rivals.completion {
+    align-items: center;
+}
+.completion span.finished {
+    background: #162c25;
+    border-color: #568975;
+    color: #a8e2c3;
+}
