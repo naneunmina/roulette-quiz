@@ -28,11 +28,11 @@ export function arcadeBoard(
         }
         case 'blocks': {
             const heights = Array.from({ length: 25 }, () => 0);
-            const stacks = randomInt(9, 16);
+            const stacks = randomInt(6, 9);
             for (let i = 0; i < stacks; i++) {
-                heights[randomInt(25)] = randomInt(1, 6);
+                heights[randomInt(25)] = randomInt(1, 4);
             }
-            heights[12] = randomInt(2, 6);
+            heights[12] = randomInt(2, 4);
             // Keep a clear diagonal sightline for every column in at least one rotation.
             for (let i = 0; i < 25; i++) {
                 if (!heights[i]) {
