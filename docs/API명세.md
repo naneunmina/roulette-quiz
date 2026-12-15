@@ -106,7 +106,7 @@ interface YouView {
   playerId: string;
   status: PlayerStatus;
   lockedUntil: number | null;     // 오답 잠금 해제 시각
-  canAnswer: boolean;             // 지금 답을 낼 수 있는지 (잠금·시도 소진·저주 대기 반영)
+  canAnswer: boolean;             // 지금 답을 낼 수 있는지 (잠금·시도 소진·연습 정답 반영)
   curseActive?: boolean;          // 영혼 전용. 내가 건 저주가 아직 살아있는지
   kordle?: KordleProgress;        // kordle 문제일 때만
   // 저주받았는지는 본인에게도 보내지 않는다
@@ -203,7 +203,7 @@ Ack<
 ```
 처리 순서
 1. `phase`가 `question`이고 `questionId`가 현재 문제인지 → 아니면 `QUESTION_CLOSED`
-2. 답을 낼 수 있는 사람인지 → 저주가 살아있는 영혼이면 `CURSE_PENDING`
+2. 답을 낼 수 있는 사람인지 → 저주가 살아있는 영혼은 연습으로 참여하며 순위와 판정 대상 선정에 영향을 주지 않는다.
 3. 잠금 중인지 → `LOCKED`
 4. 형식 검사 → 형식 오류는 `INVALID_ANSWER` (잠금 없음)
 5. 채점
@@ -398,7 +398,7 @@ interface KordleFeedback {
   marks: KordleMark[];
   attemptsLeft: number;
 }
-interface KordleProgress { attempts: KordleFeedback[]; attemptsLeft: number }
+interface KordleProgress { hint?: { index: number; letter: string }; attempts: KordleFeedback[]; attemptsLeft: number }
 ```
 | 구분 | 예시 |
 |---|---|
@@ -473,7 +473,7 @@ interface OddoneAnswer  { index: number }                               // 0부�
 | `QUESTION_CLOSED` | 이미 끝난 문제, 다른 문제 ID |
 | `LOCKED` | 오답 잠금 중 |
 | `ATTEMPTS_EXHAUSTED` | 꼬들 시도 소진 |
-| `CURSE_PENDING` | 저주가 살아있는 영혼의 답 제출 |
+| `MASK_TAKEN` | 다른 참가자가 사용 중인 가면 선택 |
 | `INVALID_ANSWER` | 답 형식 오류 (잠금 없음) |
 | `NOT_SHOOTER` | 사수가 아닌 사람의 조준·발사 |
 | `NOT_CURSER` | 저주 권한 없는 사람의 저주 |
@@ -556,3 +556,9 @@ interface Player {
 - [ ] 다른 플레이어의 `token`, `lockedUntil`, 꼬들 글자가 없다
 - [ ] `lastOutcome`이 영혼 승리일 때 영혼 ID가 없다
 - [ ] `you`에 저주받았는지 여부가 없다
+
+### 울타리 치기 `fence`
+
+- 공개 데이터 `{ clues: (number | null)[] }`는 5×5 칸을 행 우선으로 나열한 25개 값이다. 빈칸은 `null`로 전달하며 0과 구분한다.
+- 제출과 예시 답안은 `{ lines: number[] }`이다. 가로선 0~29는 한 행에 5개, 세로선 30~59는 한 행에 6개씩 위에서 아래로 번호를 붙인다. 제외 표시는 보내지 않는다.
+- 서버는 중복과 범위 오류를 거절하고 각 칸의 선 수, 꼭짓점 차수, 연결 여부를 판정한다.
