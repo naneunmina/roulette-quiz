@@ -19,10 +19,10 @@ import {
 import { ladderPath, isArcade } from '../shared/arcade.js';
 import { product } from '../shared/stopwatch.js';
 import {
+    chatLimit,
     questionNames,
     masks,
     kordleHintDelay,
-    shuffleDuration,
 } from '../shared/protocol.js';
 import { randomUUID, randomInt } from 'node:crypto';
 import type { Server, Socket } from 'socket.io';
@@ -46,6 +46,7 @@ type Player = {
     token: string;
     socket?: Socket;
     expiry?: NodeJS.Timeout;
+    lastChatAt?: number;
     locked: number;
     history: KordleFeedback[];
 };
@@ -161,7 +162,10 @@ export class Game {
         }
         this.outcome = { kind: 'scored' };
         if (this.survival) {
-            this.resolveLoss(this.entrants[loser]);
+            this.announceLoss(
+                this.entrants[loser],
+                questionNames[this.current!.q.type] + ' 패배',
+            );
         } else {
             this.result();
         }
@@ -418,6 +422,7 @@ export class Game {
     chancesLeft = 6;
     spared: string | null = null;
     eliminated: string | null = null;
+    announcement?: Match['announcement'];
     curseTriggered = false;
     upcoming: QuestionType | null = null;
     get living() {
@@ -557,6 +562,10 @@ export class Game {
             chancesLeft: this.chancesLeft,
             spared: this.spared,
             eliminated: this.eliminated,
+            announcement:
+                this.phase === 'announcement' || this.phase === 'result'
+                    ? this.announcement
+                    : undefined,
             curseTriggered: this.curseTriggered,
             upcoming: this.phase === 'intro' ? this.upcoming : null,
             roomCode: this.code,
@@ -795,6 +804,7 @@ export class Game {
         this.fallenSeat = null;
         this.spared = null;
         this.eliminated = null;
+        this.announcement = undefined;
         this.curseTriggered = false;
         this.curser = undefined;
         if (this.survival) {
@@ -1112,8 +1122,31 @@ export class Game {
         const fallen = this.curseTriggered
             ? living[randomInt(living.length)]
             : chosen;
-        this.resolveLoss(fallen);
+        if (this.curseTriggered) {
+            this.announceLoss(fallen, '저주 발동 · 무작위 선정');
+        } else {
+            this.resolveLoss(fallen);
+        }
         ack({ ok: true });
+    }
+    private announceLoss(player: Player, reason: string) {
+        clearTimeout(this.timer);
+        clearTimeout(this.signal);
+        this.phase = 'announcement';
+        this.announcement = {
+            playerId: player.info.id,
+            nickname: player.info.nickname,
+            reason,
+        };
+        this.end = Date.now() + 3000;
+        this.sync();
+        this.timer = setTimeout(() => {
+            if (this.players.includes(player)) {
+                this.resolveLoss(player);
+            } else {
+                this.next();
+            }
+        }, 3000);
     }
     resolveLoss(fallen: Player) {
         if (this.draw(this.chancesLeft) !== 0) {
@@ -1140,7 +1173,9 @@ export class Game {
               ? 6000
               : this.current?.q.type === 'stopwatch'
                 ? 4500
-                : 3000;
+                : this.announcement
+                  ? 4000
+                  : 3000;
         this.end = Date.now() + duration;
         this.sync();
         this.timer = setTimeout(() => this.next(), duration);
@@ -1483,7 +1518,7 @@ export class Game {
             }
             return;
         }
-        const delay = q.type === 'shuffle' ? shuffleDuration : 5000;
+        const delay = q.type === 'shuffle' ? 2000 : 5000;
         p.locked = now + delay;
         ack({ ok: true, result: 'wrong', lockedUntil: p.locked });
         this.sync();
@@ -1511,6 +1546,33 @@ export function connect(io: Server) {
                 run(game, member, data, ack);
             });
         }
+        handle('chat:send', (g, p, data, ack) => {
+            const raw = data?.text;
+            if (
+                typeof raw !== 'string' ||
+                raw.length > chatLimit ||
+                !raw.trim()
+            ) {
+                return fail(
+                    ack,
+                    'INVALID_CHAT',
+                    '메시지는 1~' + chatLimit + '자로 입력하세요.',
+                );
+            }
+            const now = Date.now();
+            if (now - (p.lastChatAt ?? 0) < 500) {
+                return fail(ack, 'CHAT_RATE_LIMIT', '잠시 후 다시 보내세요.');
+            }
+            p.lastChatAt = now;
+            g.broadcast('chat:message', {
+                id: randomUUID(),
+                roomCode: g.code,
+                playerId: p.info.id,
+                nickname: p.info.nickname,
+                text: raw.trim(),
+            });
+            ack({ ok: true });
+        });
         socket.on('room:join', (data, ack) => {
             if (typeof ack !== 'function') {
                 return;
@@ -1763,6 +1825,7 @@ export function connect(io: Server) {
                     g.chancesLeft = 6;
                     g.spared = null;
                     g.eliminated = null;
+                    g.announcement = undefined;
                     g.curseTriggered = false;
                     g.upcoming = null;
                     g.skipped = false;
