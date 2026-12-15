@@ -949,68 +949,79 @@ test('같은 방에서 문장과 단어를 모두 쓰기 전에는 다시 출제
     }
 });
 
-test('야바위 오답자만 2초 동안 잠기고 같은 배치로 재도전한다', () => {
-    const game = new Game('CARD');
-    try {
-        game.survival = true;
-        game.phase = 'question';
-        game.current = createQuestion('shuffle');
-        const { q, answer } = game.current;
-        assert('faces' in q.payload && 'sequence' in answer);
-        assert.equal(q.endsAt - q.startedAt, 24000);
-        q.payload.until = 0;
-        game.end = q.endsAt;
-        game.players = [0, 1, 2].map((seat) => ({
-            info: {
-                id: String(seat),
-                nickname: String(seat),
-                seat,
-                isHost: seat === 0,
-                connected: true,
-                status: 'alive',
-            },
-            history: [],
-            locked: 0,
-            token: String(seat),
-        }));
+for (const type of ['shuffle', 'shadow'] as const) {
+    test(type + ' 오답자만 2초 동안 잠기고 같은 배치로 재도전한다', () => {
+        const game = new Game('CARD');
+        try {
+            game.survival = true;
+            game.phase = 'question';
+            game.current = createQuestion(type);
+            const { q, answer } = game.current;
+            assert(
+                'faces' in q.payload &&
+                    ('sequence' in answer || 'index' in answer),
+            );
+            assert.equal(
+                q.endsAt - q.startedAt,
+                type === 'shuffle' ? 24000 : 14000,
+            );
+            q.payload.until = 0;
+            game.end = q.endsAt;
+            game.players = [0, 1, 2].map((seat) => ({
+                info: {
+                    id: String(seat),
+                    nickname: String(seat),
+                    seat,
+                    isHost: seat === 0,
+                    connected: true,
+                    status: 'alive',
+                },
+                history: [],
+                locked: 0,
+                token: String(seat),
+            }));
 
-        const [me, other] = game.players;
-        const before = Date.now();
-        game.submit(
-            me,
-            {
-                questionId: q.id,
-                answer: { sequence: [...answer.sequence].reverse() },
-            },
-            (r) =>
+            const [me, other] = game.players;
+            const before = Date.now();
+            game.submit(
+                me,
+                {
+                    questionId: q.id,
+                    answer:
+                        'index' in answer
+                            ? { index: (Number(answer.index) + 1) % 8 }
+                            : { sequence: [...answer.sequence].reverse() },
+                },
+                (r) =>
+                    assert.deepEqual(r, {
+                        ok: true,
+                        result: 'wrong',
+                        lockedUntil: me.locked,
+                    }),
+            );
+            assert(me.locked >= before + 2000);
+            assert(me.locked <= Date.now() + 2000);
+            game.submit(me, { questionId: q.id, answer }, (r) =>
                 assert.deepEqual(r, {
-                    ok: true,
-                    result: 'wrong',
-                    lockedUntil: me.locked,
+                    ok: false,
+                    error: { code: 'LOCKED', message: '잠시 기다려 주세요.' },
                 }),
-        );
-        assert(me.locked >= before + 2000);
-        assert(me.locked <= Date.now() + 2000);
-        game.submit(me, { questionId: q.id, answer }, (r) =>
-            assert.deepEqual(r, {
-                ok: false,
-                error: { code: 'LOCKED', message: '잠시 기다려 주세요.' },
-            }),
-        );
-        assert.equal(game.view(other).you.lockedUntil, null);
-        assert.equal(game.end, q.endsAt);
-        me.locked = 0;
-        game.submit(me, { questionId: q.id, answer }, (r) =>
-            assert.deepEqual(r, { ok: true, result: 'correct' }),
-        );
-        assert.equal(game.phase, 'question');
-        assert(game.view(other).you.canAnswer);
-        game.finishAnswers();
-        assert.equal(game.outcome?.kind, 'living');
-    } finally {
-        game.destroy();
-    }
-});
+            );
+            assert.equal(game.view(other).you.lockedUntil, null);
+            assert.equal(game.end, q.endsAt);
+            me.locked = 0;
+            game.submit(me, { questionId: q.id, answer }, (r) =>
+                assert.deepEqual(r, { ok: true, result: 'correct' }),
+            );
+            assert.equal(game.phase, 'question');
+            assert(game.view(other).you.canAnswer);
+            game.finishAnswers();
+            assert.equal(game.outcome?.kind, 'living');
+        } finally {
+            game.destroy();
+        }
+    });
+}
 
 test('방 채팅은 같은 방에만 전송하고 발신자 위조, 잘못된 메시지와 도배를 막는다', async (t) => {
     const http = createServer();
