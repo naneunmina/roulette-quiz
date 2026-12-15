@@ -1,3 +1,6 @@
+import { guide, brief } from './guide.js';
+import { Trials } from './Trials.js';
+import { reversed, type Trial } from '../../../shared/trials.js';
 import { Arcade } from './Arcade.js';
 import { isArcade } from '../../../shared/arcade.js';
 import { Fence } from './Fence.js';
@@ -31,6 +34,7 @@ export function Puzzle({
     const { canAnswer, lockedUntil, kordle, curseActive } = room.you;
     const [value, set] = useState('');
     const [hint, warn] = useState('');
+
     const [sending, pending] = useState(false);
     const [sequence, choose] = useState<number[]>([]);
     const [misses, miss] = useState<number[]>([]);
@@ -173,43 +177,32 @@ export function Puzzle({
             <button type='submit'>제출 ↵</button>
         </form>
     );
-    const titles = {
-        race: '← → 방향키를 번갈아 40번 누르세요',
-        ladder: '누구의 길이 당첨으로 이어질까요?',
-        apples: '합이 10인 영역을 드래그해 최대한 많이 수확하세요',
-        pairs: '같은 문양의 카드를 모두 찾으세요',
-        blocks: '블록은 모두 몇 개인가요?',
-        fence: '숫자에 맞춰 하나의 닫힌 고리를 만드세요',
-        minority: '더 적은 사람이 고를 문을 선택하세요',
-        timing: '남과 겹치지 않게 먼저 누르세요',
-        shadow: covered
-            ? '기억한 위치를 떠올리세요'
-            : preview
-              ? '여덟 기호를 기억하세요'
-              : '바뀐 기호를 찾으세요',
-        shuffle: preview
-            ? '다이아몬드를 따라가세요'
-            : '다이아몬드는 어디에 있을까요?',
-        stopwatch: '끝자리 × 끝자리',
-        typing: '문장을 그대로 입력하세요',
-        math: '카드 세 장으로 목표를 맞추세요',
-        reaction: '신호가 바뀌면 누르세요',
-        kordle: '자모 6개로 된 단어를 추리하세요',
-        oddone: '혼자 다른 기호를 찾으세요',
-        ink: '가운데 글자는 무슨 색으로 쓰였나요?',
-        memory: preview
-            ? '1부터 9까지 숫자의 위치를 기억하세요'
-            : '1부터 9까지 순서대로 누르세요',
-    };
+    const title =
+        q.type === 'shadow'
+            ? covered
+                ? '기억한 위치를 떠올리세요'
+                : preview
+                  ? '여덟 기호를 기억하세요'
+                  : '바뀐 기호를 찾으세요'
+            : q.type === 'shuffle'
+              ? preview
+                  ? '다이아몬드를 따라가세요'
+                  : '다이아몬드는 어디에 있을까요?'
+              : q.type === 'memory'
+                ? preview
+                    ? '1부터 9까지 숫자의 위치를 기억하세요'
+                    : '1부터 9까지 순서대로 누르세요'
+                : brief[q.type];
     let status = hint;
     if (!remaining) {
         status = '시간 종료';
-    } else if (room.duel && room.you.status === 'soul') {
-        status = '최종 결전 관전 중 · 두 생존자만 답할 수 있어요.';
     } else if (room.you.choice !== undefined) {
         status = '내 선택 ' + room.you.choice + ' · 다른 참가자를 기다리는 중';
     } else if (room.you.solved || room.you.practiceSolved) {
-        status = '정답입니다! 다른 참가자가 푸는 중이에요.';
+        status =
+            q.type === 'safe'
+                ? '다섯 번의 기록을 모두 제출했어요.'
+                : '정답입니다! 다른 참가자가 푸는 중이에요.';
     } else if (kordle?.attemptsLeft === 0) {
         status = '여섯 번의 기회를 모두 사용했습니다.';
     } else if (preview && wait) {
@@ -230,47 +223,100 @@ export function Puzzle({
         <>
             <div className='qmeta'>
                 <b>{questionNames[q.type]}</b>
+                {room.duel && room.you.status === 'soul' && (
+                    <small>영혼 연습 · 승부 제외</small>
+                )}
                 {curseActive && (
                     <small>저주 유지 중 · 연습 참여 · 승부 제외</small>
                 )}
                 <strong className={remaining <= 5000 ? 'urgent' : ''}>
-                    {q.type === 'kordle'
-                        ? Math.floor(Math.ceil(remaining / 1000) / 60) +
-                          ':' +
-                          String(Math.ceil(remaining / 1000) % 60).padStart(
-                              2,
-                              '0',
-                          )
-                        : Math.ceil(remaining / 1000) + '초'}
+                    {q.type === 'bomb'
+                        ? '???'
+                        : q.type === 'kordle'
+                          ? Math.floor(Math.ceil(remaining / 1000) / 60) +
+                            ':' +
+                            String(Math.ceil(remaining / 1000) % 60).padStart(
+                                2,
+                                '0',
+                            )
+                          : Math.ceil(remaining / 1000) + '초'}
                 </strong>
             </div>
-            <progress max={q.endsAt - q.startedAt} value={remaining} />
-            <h2>{titles[q.type]}</h2>
-            {!!room.you.rivals?.length && q.type !== 'ladder' && (
-                <div className='live-rivals'>
-                    {room.you.rivals.map((r, i) => (
-                        <span key={i}>
-                            {r.name} ·{' '}
-                            {r.done
-                                ? '완료'
-                                : q.type === 'race'
-                                  ? r.score + '/40'
-                                  : q.type === 'pairs'
-                                    ? r.score + '쌍'
-                                    : q.type === 'apples'
-                                      ? r.score + '개'
-                                      : q.type === 'kordle'
-                                        ? r.attempts + '회'
-                                        : '진행 중'}
-                            {q.type === 'race' && (
-                                <progress max={40} value={r.score} />
-                            )}
-                        </span>
-                    ))}
-                </div>
+            {q.type !== 'bomb' && (
+                <progress max={q.endsAt - q.startedAt} value={remaining} />
             )}
+            <h2>
+                {title}{' '}
+                <button
+                    type='button'
+                    className='guide-toggle'
+                    aria-label='이 게임 설명'
+                    popoverTarget='trial-help'
+                    onMouseDown={(e) => e.preventDefault()}
+                >
+                    ?
+                </button>
+            </h2>
+            <aside
+                id='trial-help'
+                popover='auto'
+                className='trial-help'
+                aria-label='게임 상세 설명'
+            >
+                <strong>{questionNames[q.type]}</strong>
+                <button
+                    type='button'
+                    aria-label='설명 닫기'
+                    popoverTarget='trial-help'
+                    popoverTargetAction='hide'
+                    onMouseDown={(e) => e.preventDefault()}
+                >
+                    ×
+                </button>
+                <p>{guide[q.type]}</p>
+                <small>설명을 보는 동안에도 시간은 흘러요.</small>
+            </aside>
+            {!!room.you.rivals?.length &&
+                !reversed(q.type) &&
+                q.type !== 'ladder' && (
+                    <div className='live-rivals'>
+                        {room.you.rivals.map((r, i) => (
+                            <span key={i}>
+                                {r.name} ·{' '}
+                                {r.done
+                                    ? '완료'
+                                    : q.type === 'race'
+                                      ? r.score + '/40'
+                                      : q.type === 'pairs'
+                                        ? r.score + '쌍'
+                                        : q.type === 'apples'
+                                          ? r.score + '개'
+                                          : q.type === 'kordle'
+                                            ? r.attempts + '회'
+                                            : '진행 중'}
+                                {q.type === 'race' && (
+                                    <progress max={40} value={r.score} />
+                                )}
+                            </span>
+                        ))}
+                    </div>
+                )}
             <fieldset disabled={blocked}>
-                {isArcade(a) ? (
+                {'trial' in a ? (
+                    <Trials
+                        board={a as Trial}
+                        hits={room.you.safeHits}
+                        stage={room.you.stage ?? 0}
+                        play={(v) => {
+                            if (!blocked) {
+                                void submit(v);
+                            }
+                        }}
+                        blocked={blocked}
+                        now={now}
+                        start={q.startedAt}
+                    />
+                ) : isArcade(a) ? (
                     <Arcade
                         board={a}
                         state={room.you.arcade}
