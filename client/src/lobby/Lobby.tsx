@@ -16,11 +16,6 @@ const key = (code: string) => 'rr:token:' + code;
 let offset = 0;
 export function Lobby() {
     const [room, setRoom] = useState<Match | null>(null);
-    const [light, changeLight] = useState(
-        () =>
-            !window.matchMedia('(prefers-reduced-motion: reduce)').matches &&
-            localStorage.getItem('rr:light') !== 'off',
-    );
     const [rules, showRules] = useState(false);
     const [online, setOnline] = useState(socket.connected);
     const [name, setName] = useState(localStorage.getItem('rr:name') ?? '');
@@ -174,6 +169,7 @@ export function Lobby() {
         last.current = room.question;
     }
     const payload = last.current?.payload;
+    const arcade = payload && 'kind' in payload && payload.kind !== 'blocks';
     const solution =
         reveal &&
         ('lines' in reveal
@@ -245,7 +241,12 @@ export function Lobby() {
                         impact={
                             room?.phase === 'result' && room.fallenSeat != null
                         }
-                        flicker={light && !room?.question}
+                        flicker={
+                            !room?.question &&
+                            !window.matchMedia(
+                                '(prefers-reduced-motion: reduce)',
+                            ).matches
+                        }
                         players={room?.players ?? []}
                         me={room?.you.playerId ?? ''}
                     />
@@ -280,16 +281,6 @@ export function Lobby() {
                         </button>
                     </>
                 )}
-                <button
-                    className='quiet light'
-                    aria-pressed={light}
-                    onClick={() => {
-                        localStorage.setItem('rr:light', light ? 'off' : 'on');
-                        changeLight(!light);
-                    }}
-                >
-                    조명 효과 {light ? '켬' : '끔'}
-                </button>
                 {(!room || waiting) && (
                     <button className='quiet' onClick={() => showRules(true)}>
                         게임 방법
@@ -637,25 +628,31 @@ export function Lobby() {
                                                     ? '영혼의 선택 종료'
                                                     : room.skipped
                                                       ? '정답 확인'
-                                                      : room.you.kordle
-                                                              ?.attemptsLeft ===
-                                                          0
-                                                        ? '추측 기회 소진'
-                                                        : outcome?.kind ===
-                                                            'living'
-                                                          ? room.survival
-                                                              ? '선택 종료 · 탈락 없음'
-                                                              : room.you
-                                                                      .choice !==
-                                                                  undefined
-                                                                ? '승리'
-                                                                : '정답입니다'
-                                                          : room.you.choice !==
-                                                              undefined
+                                                      : arcade && !room.survival
+                                                        ? payload.kind ===
+                                                          'ladder'
+                                                            ? '사다리 추첨 결과'
+                                                            : '내 기록'
+                                                        : room.you.kordle
+                                                                ?.attemptsLeft ===
+                                                            0
+                                                          ? '추측 기회 소진'
+                                                          : outcome?.kind ===
+                                                              'living'
                                                             ? room.survival
-                                                                ? '승자 없음'
-                                                                : '가상 참가자와 승부 종료'
-                                                            : '시간 종료'}
+                                                                ? '선택 종료 · 탈락 없음'
+                                                                : room.you
+                                                                        .choice !==
+                                                                    undefined
+                                                                  ? '승리'
+                                                                  : '정답입니다'
+                                                            : room.you
+                                                                    .choice !==
+                                                                undefined
+                                                              ? room.survival
+                                                                  ? '승자 없음'
+                                                                  : '가상 참가자와 승부 종료'
+                                                              : '시간 종료'}
                                         </h2>
                                         {room.survival && (
                                             <b>
@@ -711,7 +708,7 @@ export function Lobby() {
                                         {room.survival &&
                                             outcome?.kind === 'living' &&
                                             !room.you.watch &&
-                                            '정답자 ' +
+                                            (arcade ? '승자 ' : '정답자 ') +
                                                 (room.players.find(
                                                     (p) =>
                                                         p.id ===
@@ -725,16 +722,19 @@ export function Lobby() {
                                             </strong>
                                         )}
                                         {solution !== undefined
-                                            ? (room.you.watch
-                                                  ? '최고 기록 · '
-                                                  : reveal && 'chosen' in reveal
-                                                    ? '가능한 조합 · '
+                                            ? (arcade
+                                                  ? '결과 · '
+                                                  : room.you.watch
+                                                    ? '최고 기록 · '
                                                     : reveal &&
-                                                        'text' in reveal &&
-                                                        room.you.choice !==
-                                                            undefined
-                                                      ? '전체 선택 · '
-                                                      : '정답 · ') + solution
+                                                        'chosen' in reveal
+                                                      ? '가능한 조합 · '
+                                                      : reveal &&
+                                                          'text' in reveal &&
+                                                          room.you.choice !==
+                                                              undefined
+                                                        ? '전체 선택 · '
+                                                        : '정답 · ') + solution
                                             : '반응속도 라운드 종료'}
                                     </p>
                                 </>

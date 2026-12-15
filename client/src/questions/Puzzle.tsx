@@ -1,3 +1,5 @@
+import { Arcade } from './Arcade.js';
+import { isArcade } from '../../../shared/arcade.js';
 import { Fence } from './Fence.js';
 import { Stopwatch } from './Stopwatch.js';
 import { Contract } from './Contract.js';
@@ -172,6 +174,11 @@ export function Puzzle({
         </form>
     );
     const titles = {
+        race: '40번 연타해서 결승선을 통과하세요',
+        ladder: '누구의 길이 당첨으로 이어질까요?',
+        apples: '합이 10이 되게 사과를 드래그하세요',
+        pairs: '같은 문양의 카드를 모두 찾으세요',
+        blocks: '블록은 모두 몇 개인가요?',
         fence: '숫자에 맞춰 하나의 닫힌 고리를 만드세요',
         minority: '더 적은 사람이 고를 문을 선택하세요',
         timing: '남과 겹치지 않게 먼저 누르세요',
@@ -191,8 +198,8 @@ export function Puzzle({
         oddone: '혼자 다른 기호를 찾으세요',
         ink: '가운데 글자는 무슨 색으로 쓰였나요?',
         memory: preview
-            ? '숫자의 위치를 기억하세요'
-            : '1부터 5까지 순서대로 누르세요',
+            ? '1부터 9까지 숫자의 위치를 기억하세요'
+            : '1부터 9까지 순서대로 누르세요',
     };
     let status = hint;
     if (!remaining) {
@@ -240,7 +247,26 @@ export function Puzzle({
             <progress max={q.endsAt - q.startedAt} value={remaining} />
             <h2>{titles[q.type]}</h2>
             <fieldset disabled={blocked}>
-                {'clues' in a ? (
+                {isArcade(a) ? (
+                    <Arcade
+                        board={a}
+                        state={room.you.arcade}
+                        now={now}
+                        elapsed={now - q.startedAt}
+                        lane={room.you.lane}
+                        rivals={room.you.rivals}
+                        blocked={blocked}
+                        play={(action) => {
+                            if (!blocked) {
+                                if ('tap' in action) {
+                                    void submit(action);
+                                } else {
+                                    void send(action);
+                                }
+                            }
+                        }}
+                    />
+                ) : 'clues' in a ? (
                     <Fence clues={a.clues} send={(lines) => send({ lines })} />
                 ) : 'range' in a ? (
                     <>
@@ -350,12 +376,12 @@ export function Puzzle({
                                         aria-label={i + 1 + '번 칸'}
                                         className={n >= 0 ? 'picked' : ''}
                                         disabled={
-                                            n >= 0 || sequence.length >= 5
+                                            n >= 0 || sequence.length >= 9
                                         }
                                         onClick={() => {
                                             const next = [...sequence, i];
                                             choose(next);
-                                            if (next.length === 5) {
+                                            if (next.length === 9) {
                                                 void send({ sequence: next });
                                             }
                                         }}

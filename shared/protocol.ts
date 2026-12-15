@@ -31,6 +31,11 @@ export type Phase =
     | 'gameover';
 
 export const questionNames = {
+    race: '질주',
+    ladder: '행운의 사다리',
+    apples: '사과 수확',
+    pairs: '카드 짝맞추기',
+    blocks: '블록 세기',
     fence: '울타리 치기',
     typing: '잰말놀이 타이핑',
     kordle: '꼬들',
@@ -98,6 +103,9 @@ export interface QuestionPublic {
 }
 
 export interface YouView {
+    arcade?: import('./arcade.js').ArcadeView;
+    lane?: number;
+    rivals?: number[];
     practiceSolved?: boolean;
     choice?: number;
     watch?: { times: number[]; since: number };
@@ -132,6 +140,7 @@ export type RoundOutcome =
     | { kind: 'timeout' };
 
 export type QuestionPayload =
+    | import('./arcade.js').ArcadeBoard
     | { clues: (number | null)[] }
     | { range: number }
     | { faces: string[]; until: number; swaps: number[][] }
@@ -143,6 +152,7 @@ export type QuestionPayload =
     | MemoryPrompt
     | InkPrompt;
 export type AnswerPayload =
+    | import('./arcade.js').ArcadeInput
     | { lines: number[] }
     | { stop: 1 | 2 }
     | TypingAnswer

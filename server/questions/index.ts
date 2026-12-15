@@ -1,3 +1,4 @@
+import { arcadeBoard } from './arcade.js';
 import { kordleWords, phrases } from './bank.js';
 import { generateFence, checkFence } from './fence.js';
 import { randomInt, randomUUID } from 'node:crypto';
@@ -43,6 +44,11 @@ export function marks(word: string, jamo: string[]) {
     return result;
 }
 const seconds: Record<QuestionType, number> = {
+    race: 12,
+    ladder: 8,
+    apples: 40,
+    pairs: 40,
+    blocks: 30,
     fence: 120,
     typing: 20,
     math: 25,
@@ -61,6 +67,7 @@ export type QuestionHistory = Map<QuestionType, string[]>;
 export function createQuestion(
     type: QuestionType,
     history: QuestionHistory = new Map(),
+    lanes: string[] = ['나'],
 ) {
     const recent = history.get(type) ?? [];
     const remember = (key: string, limit: number) => {
@@ -70,17 +77,23 @@ export function createQuestion(
         );
     };
     for (let attempt = 0; ; attempt++) {
-        const item = generateQuestion(type, (options) => {
-            const seen = new Set(recent);
-            const pool = options.filter((s) => !seen.has(s));
-            const word = pool[randomInt(pool.length)];
-            remember(word, options.length - 1);
-            return word;
-        });
+        const item = generateQuestion(
+            type,
+            (options) => {
+                const seen = new Set(recent);
+                const pool = options.filter((s) => !seen.has(s));
+                const word = pool[randomInt(pool.length)];
+                remember(word, options.length - 1);
+                return word;
+            },
+            lanes,
+        );
         if (
             [
                 'kordle',
                 'typing',
+                'race',
+                'pairs',
                 'reaction',
                 'stopwatch',
                 'timing',
@@ -106,6 +119,7 @@ export function createQuestion(
 function generateQuestion(
     type: QuestionType,
     drawText: (choices: string[]) => string,
+    lanes: string[],
 ) {
     const startedAt = Date.now();
     const q: QuestionPublic = {
@@ -118,6 +132,21 @@ function generateQuestion(
     let answer: QuestionReveal = {};
     const pick = (a: string[]) => a[randomInt(a.length)];
     switch (type) {
+        case 'race':
+        case 'ladder':
+        case 'pairs':
+        case 'apples':
+        case 'blocks': {
+            const board = arcadeBoard(type, lanes);
+            q.payload = board;
+            answer = {
+                text:
+                    board.kind === 'blocks'
+                        ? board.heights.reduce((a, b) => a + b, 0) + '개'
+                        : '완료 기록 없음',
+            };
+            break;
+        }
         case 'fence': {
             const { clues, lines } = generateFence();
             q.payload = { clues };
@@ -185,7 +214,7 @@ function generateQuestion(
             break;
         }
         case 'memory': {
-            const sequence = shuffle(9).slice(0, 5);
+            const sequence = shuffle(9);
             q.payload = { preview: [...sequence], hideAt: startedAt + 3500 };
             answer = { sequence };
             break;
