@@ -1,3 +1,6 @@
+import { Rulebook } from './Rulebook.js';
+import { brief } from '../questions/guide.js';
+import { safeTotal, reversed } from '../../../shared/trials.js';
 import { FenceBoard } from '../questions/Fence.js';
 import { useSeatChoice } from './useSeatChoice.js';
 import { Verdict } from './Verdict.js';
@@ -56,7 +59,12 @@ export function Lobby() {
         }
     }, []);
     const join = React.useCallback(
-        async function join(c: string, nickname: string, practice = false) {
+        async function join(
+            c: string,
+            nickname: string,
+            practice = false,
+            practiceType = '',
+        ) {
             setBusy(true);
             setError('');
             try {
@@ -74,7 +82,7 @@ export function Lobby() {
                 history.replaceState(null, '', '/' + c);
                 update(reply.state);
                 if (practice) {
-                    await action('practice:start', { first });
+                    await action('practice:start', { first: practiceType });
                 }
             } catch {
                 setError('연결을 확인하고 다시 시도하세요.');
@@ -82,7 +90,7 @@ export function Lobby() {
                 setBusy(false);
             }
         },
-        [action, first],
+        [action],
     );
     useEffect(() => {
         function connected() {
@@ -91,6 +99,9 @@ export function Lobby() {
             if (c && localStorage.getItem(key(c))) {
                 void join(c, '');
             }
+        }
+        function ping(ack: () => void) {
+            ack();
         }
         function disconnected() {
             setOnline(false);
@@ -103,6 +114,7 @@ export function Lobby() {
             socket.disconnect().connect();
         }
         socket
+            .on('safe:ping', ping)
             .on('connect', connected)
             .on('disconnect', disconnected)
             .on('state:update', update)
@@ -114,13 +126,18 @@ export function Lobby() {
         return () => {
             clearInterval(timer);
             socket
+                .off('safe:ping', ping)
                 .off('connect', connected)
                 .off('disconnect', disconnected)
                 .off('state:update', update)
                 .off('session:replaced', replaced);
         };
     }, [join]);
-    async function enter(create: boolean, practice = false) {
+    async function enter(
+        create: boolean,
+        practice = false,
+        practiceType = first,
+    ) {
         const nickname = name.trim();
         if (!nickname) {
             return setError('닉네임을 입력하세요.');
@@ -136,7 +153,7 @@ export function Lobby() {
                 }
                 c = (await response.json()).roomCode;
             }
-            await join(c, nickname, practice);
+            await join(c, nickname, practice, practiceType);
         } catch {
             setError('방을 만들 수 없습니다.');
             setBusy(false);
@@ -333,45 +350,29 @@ export function Lobby() {
                 <small>{online ? '● 연결됨' : '○ 연결 중'}</small>
             </header>
             {rules && (
-                <dialog
-                    className='rulebook'
-                    ref={(el) => {
-                        if (el && !el.open) {
-                            el.showModal();
-                        }
-                    }}
-                    onClose={() => showRules(false)}
-                >
-                    <small>ROULETTE QUIZ</small>
-                    <h2>두 가지 게임 모드</h2>
-                    <p>
-                        <strong>점수전</strong> · 탈락 없이 방장이 정한 판
-                        수만큼 진행합니다. 다른 사람이 맞혀도 제한 시간까지 풀
-                        수 있어요. 모두 마치면 바로 채점합니다.
-                    </p>
-                    <p>
-                        정답 순서 또는 기록 순으로 1위 100점부터 한 등수마다
-                        10점씩 줄어듭니다. 기록이 없으면 0점입니다. 최고 누적
-                        점수가 같으면 공동 우승입니다.
-                    </p>
-                    <strong>서바이벌</strong>
-                    <p>
-                        2~6명이 같은 문제를 풉니다. 먼저 맞히거나 미니게임에서
-                        이기면 10초 동안 판정 대상을 선택합니다.
-                    </p>
-                    <p>
-                        방향키로 이동하고 Enter로 확정하세요. 불발이면 모두
-                        살아남고, 시간이 지나면 선택을 건너뜁니다.
-                    </p>
-                    <p>
-                        탈락한 영혼은 문제에서 이기면 비밀리에 저주할 수
-                        있습니다. 두 사람만 남으면 저주가 풀리고 영혼은
-                        관전합니다.
-                    </p>
-                    <form method='dialog'>
-                        <button className='primary'>확인</button>
-                    </form>
-                </dialog>
+                <Rulebook
+                    close={() => showRules(false)}
+                    practice={
+                        room
+                            ? undefined
+                            : (type) => {
+                                  pick(type);
+                                  showRules(false);
+                                  if (name.trim()) {
+                                      void enter(true, true, type);
+                                  } else {
+                                      requestAnimationFrame(() =>
+                                          document
+                                              .querySelector<HTMLInputElement>(
+                                                  '.entry input',
+                                              )
+                                              ?.focus(),
+                                      );
+                                  }
+                              }
+                    }
+                    hasName={!!name.trim()}
+                />
             )}
             {!room ? (
                 <section className='home panel' role='dialog' aria-label='입장'>
@@ -415,29 +416,31 @@ export function Lobby() {
                             >
                                 새 방 만들기
                             </button>
-                            <select
-                                aria-label='연습 유형'
-                                value={first}
-                                onChange={(e) => pick(e.target.value)}
-                            >
-                                <option value=''>
-                                    전체 연습 ·{' '}
-                                    {Object.keys(questionNames).length}종
-                                </option>
-                                {Object.entries(questionNames).map(
-                                    ([id, label]) => (
-                                        <option key={id} value={id}>
-                                            {label}
-                                        </option>
-                                    ),
-                                )}
-                            </select>
-                            <button
-                                className='quiet'
-                                onClick={() => enter(true, true)}
-                            >
-                                혼자 연습하기
-                            </button>
+                            <div className='practice-row'>
+                                <select
+                                    aria-label='연습 유형'
+                                    value={first}
+                                    onChange={(e) => pick(e.target.value)}
+                                >
+                                    <option value=''>
+                                        전체 연습 ·{' '}
+                                        {Object.keys(questionNames).length}종
+                                    </option>
+                                    {Object.entries(questionNames).map(
+                                        ([id, label]) => (
+                                            <option key={id} value={id}>
+                                                {label}
+                                            </option>
+                                        ),
+                                    )}
+                                </select>
+                                <button
+                                    className='quiet'
+                                    onClick={() => enter(true, true)}
+                                >
+                                    혼자 연습하기
+                                </button>
+                            </div>
                         </fieldset>
                     </div>
                 </section>
@@ -482,6 +485,10 @@ export function Lobby() {
                         <section className='panel waiting'>
                             {room.players.length > 1 && (
                                 <div className='modes'>
+                                    <strong className='mode-summary'>
+                                        선택한 모드 ·{' '}
+                                        {room.scoreMode ? '점수전' : '서바이벌'}
+                                    </strong>
                                     {(['survival', 'score'] as const).map(
                                         (mode) => (
                                             <button
@@ -497,6 +504,12 @@ export function Lobby() {
                                                     })
                                                 }
                                             >
+                                                {room.scoreMode ===
+                                                    (mode === 'score') && (
+                                                    <span aria-hidden='true'>
+                                                        ✓{' '}
+                                                    </span>
+                                                )}
                                                 {mode === 'score'
                                                     ? '점수전'
                                                     : '서바이벌'}
@@ -673,11 +686,19 @@ export function Lobby() {
                                         <small className='duel-label'>
                                             FINAL DUEL ·{' '}
                                             {room.you.status === 'soul'
-                                                ? '관전 중'
+                                                ? '연습 참여 · 승부 제외'
                                                 : '최후의 두 사람'}
                                         </small>
                                     )}
+                                    {reversed(room.upcoming) && (
+                                        <strong className='reverse-label'>
+                                            REVERSE ROUND · 패배자를 가립니다
+                                        </strong>
+                                    )}
                                     <RoundTitle type={room.upcoming} />
+                                    <p className='briefing'>
+                                        {brief[room.upcoming]}
+                                    </p>
                                 </>
                             )}
                             {(room.phase === 'verdict' ||
@@ -728,6 +749,30 @@ export function Lobby() {
                                 )}
                             {room.phase === 'result' && (
                                 <>
+                                    {room.you.safeHits && (
+                                        <p>
+                                            <span className='safe-track'>
+                                                {room.you.safeHits.map(
+                                                    (hit, i) => (
+                                                        <span key={i}>
+                                                            {hit.grade}
+                                                            <b>
+                                                                {hit.points}점
+                                                            </b>
+                                                        </span>
+                                                    ),
+                                                )}
+                                            </span>
+                                            내 금고 기록 ·{' '}
+                                            {
+                                                safeTotal(room.you.safeHits)
+                                                    .points
+                                            }{' '}
+                                            / 500점 · 누적 오차{' '}
+                                            {safeTotal(room.you.safeHits).error}
+                                            °
+                                        </p>
+                                    )}
                                     {room.scoreMode ? (
                                         scores
                                     ) : (
@@ -755,34 +800,46 @@ export function Lobby() {
                                                       ? room.spared + ' 생존'
                                                       : outcome?.kind === 'soul'
                                                         ? '영혼의 선택 종료'
-                                                        : room.skipped
-                                                          ? '정답 확인'
-                                                          : arcade &&
-                                                              !room.survival
-                                                            ? payload.kind ===
-                                                              'ladder'
-                                                                ? '사다리 추첨 결과'
-                                                                : '내 기록'
-                                                            : room.you.kordle
-                                                                    ?.attemptsLeft ===
-                                                                0
-                                                              ? '추측 기회 소진'
-                                                              : outcome?.kind ===
-                                                                  'living'
-                                                                ? room.survival
-                                                                    ? '선택 종료 · 탈락 없음'
-                                                                    : room.you
-                                                                            .choice !==
-                                                                        undefined
-                                                                      ? '승리'
-                                                                      : '정답입니다'
-                                                                : room.you
-                                                                        .choice !==
-                                                                    undefined
+                                                        : payload &&
+                                                            'trial' in
+                                                                payload &&
+                                                            reversed(
+                                                                payload.trial,
+                                                            ) &&
+                                                            !room.skipped
+                                                          ? '역방향 라운드 종료'
+                                                          : room.skipped
+                                                            ? '정답 확인'
+                                                            : arcade &&
+                                                                !room.survival
+                                                              ? payload.kind ===
+                                                                'ladder'
+                                                                  ? '사다리 추첨 결과'
+                                                                  : '내 기록'
+                                                              : room.you.kordle
+                                                                      ?.attemptsLeft ===
+                                                                  0
+                                                                ? '추측 기회 소진'
+                                                                : outcome?.kind ===
+                                                                    'living'
                                                                   ? room.survival
-                                                                      ? '승자 없음'
-                                                                      : '가상 참가자와 승부 종료'
-                                                                  : '시간 종료'}
+                                                                      ? '선택 종료 · 탈락 없음'
+                                                                      : room.you
+                                                                              .choice !==
+                                                                          undefined
+                                                                        ? '승리'
+                                                                        : room
+                                                                                .you
+                                                                                .safeHits
+                                                                          ? '금고 기록 확정'
+                                                                          : '정답입니다'
+                                                                  : room.you
+                                                                          .choice !==
+                                                                      undefined
+                                                                    ? room.survival
+                                                                        ? '승자 없음'
+                                                                        : '가상 참가자와 승부 종료'
+                                                                    : '시간 종료'}
                                             </h2>
                                             {room.survival && (
                                                 <b>
@@ -853,21 +910,26 @@ export function Lobby() {
                                                 내 선택 {room.you.choice} ·{' '}
                                             </strong>
                                         )}
-                                        {solution !== undefined
-                                            ? (arcade
-                                                  ? '결과 · '
-                                                  : room.you.watch
-                                                    ? '최고 기록 · '
-                                                    : reveal &&
-                                                        'chosen' in reveal
-                                                      ? '가능한 조합 · '
+                                        {payload && 'trial' in payload
+                                            ? solution
+                                                ? '결과 · ' + solution
+                                                : ''
+                                            : solution !== undefined
+                                              ? (arcade
+                                                    ? '결과 · '
+                                                    : room.you.watch
+                                                      ? '최고 기록 · '
                                                       : reveal &&
-                                                          'text' in reveal &&
-                                                          room.you.choice !==
-                                                              undefined
-                                                        ? '전체 선택 · '
-                                                        : '정답 · ') + solution
-                                            : '반응속도 라운드 종료'}
+                                                          'chosen' in reveal
+                                                        ? '가능한 조합 · '
+                                                        : reveal &&
+                                                            'text' in reveal &&
+                                                            room.you.choice !==
+                                                                undefined
+                                                          ? '전체 선택 · '
+                                                          : '정답 · ') +
+                                                solution
+                                              : '반응속도 라운드 종료'}
                                     </p>
                                 </>
                             )}

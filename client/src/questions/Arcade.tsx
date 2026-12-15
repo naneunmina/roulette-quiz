@@ -312,25 +312,31 @@ export function Arcade({
                             · {Math.max(0, Math.ceil((4000 - elapsed) / 1000))}
                             초
                         </p>
-                        {board.lanes.map((name, i) => (
-                            <button
-                                key={i}
-                                disabled={
-                                    picked ||
-                                    board.taken?.includes(i) ||
-                                    lane === -1
-                                }
-                                className={lane === i ? 'primary' : ''}
-                                onClick={() => play({ lane: i })}
-                            >
-                                {i + 1}번<br />
-                                {board.taken?.includes(i)
-                                    ? lane === i
-                                        ? '나'
-                                        : name
-                                    : '빈자리'}
-                            </button>
-                        ))}
+                        <div className='lane-options'>
+                            {board.lanes.map((name, i) => {
+                                const taken = board.taken?.includes(i);
+                                const mine = picked && lane === i;
+                                return (
+                                    <button
+                                        key={i}
+                                        disabled={
+                                            picked || taken || lane === -1
+                                        }
+                                        aria-pressed={mine}
+                                        onClick={() => play({ lane: i })}
+                                    >
+                                        <b>{i + 1}번</b>
+                                        <span>
+                                            {mine
+                                                ? '✓ 내 자리'
+                                                : taken
+                                                  ? name
+                                                  : '빈자리'}
+                                        </span>
+                                    </button>
+                                );
+                            })}
+                        </div>
                     </div>
                 );
             }
@@ -398,96 +404,123 @@ export function Arcade({
 }
 
 function Blocks({ heights, play }: { heights: number[]; play: Play }) {
-    const [turn, rotate] = useState(0);
     const [value, setValue] = useState('');
-    const [overhead, toggle] = useState(false);
-    const stacks = heights
-        .map((h, i) => {
-            let x = i % 5,
-                y = Math.floor(i / 5);
-            for (let k = 0; k < turn; k++) {
-                [x, y] = [4 - y, x];
-            }
-            return { x, y, h };
-        })
-        .sort((a, b) => a.x + a.y - b.x - b.y);
+    const [focus, highlight] = useState<number>();
+    const cells = heights.map((h, id) => ({
+        h,
+        id,
+        x: id % 5,
+        y: Math.floor(id / 5),
+    }));
+    function perspective(back: boolean) {
+        const stacks = cells
+            .map(({ h, id, x, y }) => ({
+                h,
+                id,
+                x: back ? 4 - x : x,
+                y: back ? 4 - y : y,
+            }))
+            .sort((a, b) => a.x + a.y - b.x - b.y);
+        const label = back ? '뒤에서' : '앞에서';
+        return (
+            <figure>
+                <figcaption>{label}</figcaption>
+                <svg viewBox='0 0 320 246' aria-label={label + ' 본 블록'}>
+                    {stacks.map(({ id, x, y }) => (
+                        <path
+                            key={id}
+                            transform={`translate(${160 + 30 * (x - y)} ${100 + 15 * (x + y)})`}
+                            d='M0 -15L30 0L0 15L-30 0Z'
+                            fill={id === focus ? '#538a81' : '#382d22'}
+                            stroke='#927352'
+                            onPointerEnter={() => highlight(id)}
+                        />
+                    ))}
+                    {stacks.map(({ x, y, h, id }) => (
+                        <g
+                            key={id}
+                            onPointerEnter={() => highlight(id)}
+                            opacity={
+                                focus !== undefined &&
+                                heights[focus] &&
+                                focus !== id
+                                    ? 0.3
+                                    : 1
+                            }
+                        >
+                            {Array.from({ length: h }, (_, z) => (
+                                <g
+                                    key={z}
+                                    transform={`translate(${160 + 30 * (x - y)} ${100 + 15 * (x + y) - 27 * (z + 1)})`}
+                                    stroke={
+                                        id === focus ? '#d9fff5' : '#332318'
+                                    }
+                                    strokeLinejoin='round'
+                                >
+                                    <path
+                                        d='M0 -15L30 0L0 15L-30 0Z'
+                                        fill={
+                                            id === focus ? '#a9f0df' : '#f0d29b'
+                                        }
+                                    />
+                                    <path
+                                        d='M-30 0L0 15V42L-30 27Z'
+                                        fill={
+                                            id === focus ? '#58ac99' : '#b98450'
+                                        }
+                                    />
+                                    <path
+                                        d='M30 0L0 15V42L30 27Z'
+                                        fill={
+                                            id === focus ? '#327867' : '#835235'
+                                        }
+                                    />
+                                </g>
+                            ))}
+                        </g>
+                    ))}
+                </svg>
+            </figure>
+        );
+    }
     return (
         <div className='block-game'>
-            {overhead ? (
-                <svg viewBox='0 0 250 250' aria-label='위에서 본 블록 배치'>
-                    {stacks.map(({ x, y, h }) => (
-                        <rect
-                            key={5 * x + y}
-                            x={x * 50}
-                            y={y * 50}
-                            width={49}
-                            height={49}
-                            fill={h ? '#f0d29b' : '#382d22'}
-                        />
-                    ))}
-                </svg>
-            ) : (
-                <svg viewBox='0 0 320 295' aria-label='회전 가능한 블록 더미'>
-                    {stacks.map(({ x, y }) => (
-                        <path
-                            key={x * 5 + y}
-                            transform={
-                                'translate(' +
-                                (160 + 30 * (x - y)) +
-                                ' ' +
-                                (153 + 15 * (x + y)) +
-                                ')'
-                            }
-                            d='M0 -15L30 0L0 15L-30 0Z'
-                            fill='#382d22'
-                            stroke='#927352'
-                        />
-                    ))}
-                    {stacks.map(({ x, y, h }) =>
-                        Array.from({ length: h }, (_, z) => (
-                            <g
-                                key={x * 25 + y * 5 + z}
-                                transform={
-                                    'translate(' +
-                                    (160 + 30 * (x - y)) +
-                                    ' ' +
-                                    (153 + 15 * (x + y) - 27 * (z + 1)) +
-                                    ')'
+            <div
+                className='block-views'
+                onPointerLeave={() => highlight(undefined)}
+            >
+                {perspective(false)}
+                <figure>
+                    <figcaption>위에서</figcaption>
+                    <svg viewBox='0 0 250 250' aria-label='위에서 본 블록 배치'>
+                        {cells.map(({ x, y, h, id }) => (
+                            <rect
+                                key={id}
+                                x={x * 50}
+                                y={y * 50}
+                                width={49}
+                                height={49}
+                                rx='3'
+                                stroke='#927352'
+                                fill={
+                                    id === focus
+                                        ? '#89e2d0'
+                                        : h
+                                          ? '#f0d29b'
+                                          : '#382d22'
                                 }
-                                stroke='#332318'
-                                strokeLinejoin='round'
-                            >
-                                <path
-                                    d='M0 -15L30 0L0 15L-30 0Z'
-                                    fill='#f0d29b'
-                                />
-                                <path
-                                    d='M-30 0L0 15V42L-30 27Z'
-                                    fill='#b98450'
-                                />
-                                <path d='M30 0L0 15V42L30 27Z' fill='#835235' />
-                            </g>
-                        )),
-                    )}
-                </svg>
-            )}
+                                onPointerEnter={() => highlight(id)}
+                            />
+                        ))}
+                    </svg>
+                </figure>
+                {perspective(true)}
+            </div>
             <div>
                 <p>
-                    빈틈 없이 바닥부터 쌓여 있어요.
-                    <br />
-                    돌려 보면서 가려진 블록도 세세요.
+                    같은 블록을 세 방향에서 본 모습이에요. 마우스를 올리면 같은
+                    위치가 표시돼요.
                 </p>
-                <div>
-                    <button onClick={() => rotate((turn + 3) % 4)}>
-                        ↶ 왼쪽
-                    </button>{' '}
-                    <button onClick={() => rotate((turn + 1) % 4)}>
-                        오른쪽 ↷
-                    </button>
-                </div>
-                <button type='button' onClick={() => toggle(!overhead)}>
-                    {overhead ? '입체 보기' : '위에서 보기'}
-                </button>
                 <form
                     onSubmit={(e) => {
                         e.preventDefault();

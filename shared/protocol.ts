@@ -31,6 +31,14 @@ export type Phase =
     | 'gameover';
 
 export const questionNames = {
+    arrows: '방향키 지옥',
+    safe: '금고 해제',
+    circuit: '회로 복구',
+    mirrors: '거울의 방',
+    wires: '전선 연결',
+    bomb: '폭탄 돌리기',
+    croc: '악어게임',
+    thief: '도둑잡기',
     race: '질주',
     ladder: '행운의 사다리',
     apples: '사과 수확',
@@ -103,6 +111,8 @@ export interface QuestionPublic {
 }
 
 export interface YouView {
+    safeHits?: import('./trials.js').SafeHit[];
+    stage?: number;
     arcade?: import('./arcade.js').ArcadeView;
     lane?: number;
     rivals?: { name: string; score: number; done: boolean; attempts: number }[];
@@ -142,6 +152,7 @@ export type RoundOutcome =
     | { kind: 'timeout' };
 
 export type QuestionPayload =
+    | import('./trials.js').Trial
     | import('./arcade.js').ArcadeBoard
     | { clues: (number | null)[] }
     | { range: number }
@@ -154,6 +165,7 @@ export type QuestionPayload =
     | MemoryPrompt
     | InkPrompt;
 export type AnswerPayload =
+    | import('./trials.js').TrialInput
     | import('./arcade.js').ArcadeInput
     | { lines: number[] }
     | { stop: 1 | 2 }
@@ -268,3 +280,32 @@ export interface Match extends RoomView {
     reveal: QuestionReveal | null;
 }
 export type JoinAck = Ack<{ playerId: string; token: string; state: Match }>;
+
+export const seconds: Record<QuestionType, number> = {
+    arrows: 20,
+    safe: 25,
+    circuit: 45,
+    mirrors: 60,
+    wires: 60,
+    bomb: 35,
+    croc: 84,
+    thief: 90,
+    race: 12,
+    ladder: 12,
+    apples: 40,
+    pairs: 40,
+    blocks: 45,
+    fence: 120,
+    typing: 20,
+    math: 25,
+    ink: 12,
+    memory: 20,
+    oddone: 15,
+    kordle: 150,
+    reaction: 10,
+    minority: 12,
+    timing: 8,
+    shuffle: 14,
+    shadow: 14,
+    stopwatch: 15,
+};

@@ -73,6 +73,8 @@ export function Sound({ room }: { room: Match | null }) {
             sources.forEach((source) => source.stop(ctx.currentTime + 0.45));
         };
     }, [enabled, duel]);
+    const fuseStart =
+        room?.question?.type === 'bomb' ? room.question.startedAt : undefined;
     const offset = useRef(0);
     useEffect(() => {
         if (room) {
@@ -83,6 +85,31 @@ export function Sound({ room }: { room: Match | null }) {
         const ctx = audio.current;
         if (!enabled || !ctx || !question || !phaseEnd) {
             return;
+        }
+        if (fuseStart !== undefined) {
+            let lastTick = 0;
+            const timer = setInterval(() => {
+                const now = Date.now() + offset.current;
+                if (
+                    now - lastTick <
+                    Math.max(160, 950 - (now - fuseStart) / 33)
+                ) {
+                    return;
+                }
+                lastTick = now;
+                const tone = ctx.createOscillator(),
+                    gain = ctx.createGain();
+                tone.frequency.value = 330;
+                gain.gain.value = 0.035;
+                gain.gain.exponentialRampToValueAtTime(
+                    0.0001,
+                    ctx.currentTime + 0.09,
+                );
+                tone.connect(gain).connect(ctx.destination);
+                tone.start();
+                tone.stop(ctx.currentTime + 0.1);
+            }, 50);
+            return () => clearInterval(timer);
         }
         let last = 6;
         const timer = setInterval(() => {
@@ -106,7 +133,7 @@ export function Sound({ room }: { room: Match | null }) {
             tick.stop(ctx.currentTime + 0.09);
         }, 80);
         return () => clearInterval(timer);
-    }, [enabled, question, phaseEnd]);
+    }, [enabled, question, phaseEnd, fuseStart]);
     const impact = room?.phase === 'result' && room.fallenSeat !== null;
     const phase = room?.phase;
     const signal = room?.question?.signaled;
