@@ -9,7 +9,7 @@ import {
 } from './questions/arcade.js';
 import { rectangle, ladderPath } from '../shared/arcade.js';
 
-test('사다리에는 하나의 당첨 경로만 있다', () => {
+test('사다리에는 하나의 패배 경로만 있다', () => {
     for (let size = 2; size <= 6; size++) {
         const board = arcadeBoard(
             'ladder',
