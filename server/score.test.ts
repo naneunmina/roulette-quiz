@@ -64,7 +64,7 @@ function setup(g: Game, count: number) {
     g.scoreMode = true;
 }
 for (const [count, size, limit] of [
-    [2, 21, 45],
+    [2, 22, 45],
     [3, 23, 40],
     [3, 23, 5],
 ]) {
@@ -90,7 +90,7 @@ for (const [count, size, limit] of [
             assert.notEqual(g.upcoming, last);
             assert(!drawn.has(g.upcoming));
             if (count === 2) {
-                assert(!['timing', 'minority'].includes(g.upcoming));
+                assert.notEqual(g.upcoming, 'minority');
             }
             drawn.add(g.upcoming);
             last = g.upcoming;
@@ -123,7 +123,12 @@ test('질주 완주 순서, 미완주 거리와 미참여자 점수', () => {
             assert.equal(g.phase, 'question');
         }
 
-        g.close();
+        g.finishArcade();
+        assert(
+            'text' in g.current.answer &&
+                /^완주 [0-9]+[.][0-9]{3}초$/.test(g.current.answer.text),
+        );
+        assert.equal(g.view(g.players[2]).you.raceTime, undefined);
         assert.deepEqual(
             g.players.map((p) => g.points.get(p)),
             [90, 100, 80, 0],
@@ -182,4 +187,33 @@ test('사다리 선택 중 당첨 정보는 숨기고 출발점 중복을 막는
         );
     }
     assert.equal(g.entrants[2], g.players[0]);
+});
+test('감각의 10초는 조기 정지와 재입력을 제외하고 10초에 가까운 순서로 채점한다', () => {
+    const g = new Game('TIME');
+    setup(g, 3);
+    g.current = createQuestion('timing');
+    g.phase = 'question';
+    g.entrants = g.players.slice();
+    g.end = g.current.q.endsAt;
+    const q = g.current.q;
+    const submit = (i: number, elapsed: number, ok: boolean) => {
+        q.startedAt = Date.now() - elapsed;
+        g.submit(g.players[i], { questionId: q.id, answer: { elapsed } }, (r) =>
+            assert.equal((r as { ok: boolean }).ok, ok),
+        );
+    };
+    try {
+        submit(0, 9999, true);
+        submit(0, 10000, false);
+        submit(1, 10250, true);
+        assert.equal(g.phase, 'question');
+        submit(2, 10000, true);
+        assert.equal(g.phase, 'result');
+        assert.deepEqual(
+            g.players.map((p) => g.points.get(p)),
+            [0, 90, 100],
+        );
+    } finally {
+        clearTimeout(g.timer);
+    }
 });
