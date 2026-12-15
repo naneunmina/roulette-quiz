@@ -1,3 +1,6 @@
+import { uniqueFence } from './questions/fence.js';
+import { isKordleWord } from '../shared/hangul.js';
+import { kordleWords, phrases } from './questions/bank.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Server } from 'socket.io';
@@ -78,7 +81,7 @@ test(
         });
         assert.equal(
             (await c.emitWithAck('room:profile', { mask: 4 })).ok,
-            false,
+            true,
         );
         assert.equal(
             (await c.emitWithAck('room:profile', { ready: true })).ok,
@@ -86,6 +89,10 @@ test(
         );
 
         assert(g.players[1].info.ready);
+        assert.equal(
+            (await a.emitWithAck('room:profile', { mask: 4 })).error.code,
+            'MASK_TAKEN',
+        );
         assert.equal(back.playerId, other.playerId);
         assert.equal(g.players.length, 2);
         assert.equal(g.players[1].info.seat, 3);
@@ -106,6 +113,7 @@ test(
             3,
         );
 
+        assert.equal(new Set(g.players.map((p) => p.info.mask)).size, 6);
         assert.equal(new Set(g.players.map((p) => p.info.seat)).size, 6);
         assert.equal((await a.emitWithAck('game:start', {})).ok, true);
         const seen = new Set();
@@ -252,7 +260,7 @@ test('생존전의 비공개 저주와 최후 생존자', { timeout: 15000 }, as
     const roomCode = 'SURV';
     const g = new Game(roomCode, () => 0);
     games.set(roomCode, g);
-    const clients = [0, 1, 2, 3].map(() =>
+    const clients = [0, 1, 2, 3, 4].map(() =>
         io('http://127.0.0.1:' + address.port, {
             transports: ['websocket'],
             reconnection: false,
@@ -300,15 +308,29 @@ test('생존전의 비공개 저주와 최후 생존자', { timeout: 15000 }, as
     );
     assert.equal(g.view(ghost).you.curseActive, true);
     assert.equal(g.view(host).you.curseActive, false);
+    const second = g.players[2];
+    second.info.status = 'soul';
+    g.close(second);
+    assert.equal(
+        (await byId.get(second.info.id)!.emitWithAck('curse:cast', choice)).ok,
+        true,
+    );
+    assert.equal(g.curses.size, 2);
     clearTimeout(g.timer);
+    g.remaining = ['typing'];
     g.next();
     await sleep(2100);
-    assert.equal(g.view(ghost).you.canAnswer, false);
-    const denied = await byId.get(ghost.info.id)!.emitWithAck('answer:submit', {
-        questionId: g.current!.q.id,
-        answer: {},
-    });
-    assert.equal(denied.error.code, 'CURSE_PENDING');
+    assert.equal(g.view(ghost).you.canAnswer, true);
+    const practice = await byId
+        .get(ghost.info.id)!
+        .emitWithAck('answer:submit', {
+            questionId: g.current!.q.id,
+            answer: g.current!.answer,
+        });
+    assert.equal(practice.result, 'correct');
+    assert(g.view(ghost).you.practiceSolved);
+    assert.equal(g.phase, 'question');
+    assert.equal(g.curses.size, 2);
     g.close(host);
     assert.equal(
         (
@@ -356,7 +378,7 @@ test('생존전의 비공개 저주와 최후 생존자', { timeout: 15000 }, as
     g.next();
     assert.equal(g.view(host).winnerId, g.living[0].info.id);
     assert.equal((await clients[0].emitWithAck('game:restart', {})).ok, true);
-    assert.equal(g.living.length, 4);
+    assert.equal(g.living.length, 5);
 });
 
 test('입력 형식 오류와 오답을 분리하고 새로운 문제의 판정을 검증한다', () => {
@@ -422,6 +444,14 @@ test('꼬들 연속 추측에는 잠금이 없고 중복·형식 오류는 기�
             },
         };
         game.players.push(player);
+        game.hintIndex = 2;
+        assert.equal(game.view(player).you.kordle?.hint, undefined);
+        game.current.q.startedAt -= 75001;
+        assert.deepEqual(game.view(player).you.kordle?.hint, {
+            index: 2,
+            letter: 'ㅇ',
+        });
+        assert.equal(game.view(player).reveal, null);
         function guess(word: string) {
             let response: unknown;
             game.submit(
@@ -660,5 +690,161 @@ test('비공개 선택은 한 번만 허용하고 모두 고르면 즉시 종료
         assert.deepEqual(game.outcome, { kind: 'living', winnerId: '2' });
     } finally {
         game.destroy();
+    }
+});
+
+test('저주를 유지하는 영혼의 선택과 기록은 승부에서 제외한다', () => {
+    const g = new Game('SOUL');
+    try {
+        g.players = [0, 1, 2, 3].map((seat) => ({
+            token: String(seat),
+            history: [],
+            locked: 0,
+            info: {
+                id: String(seat),
+                seat,
+                nickname: String(seat),
+                connected: true,
+                isHost: seat === 0,
+                status: seat === 3 ? 'soul' : 'alive',
+            },
+        }));
+        const [host, a, b, ghost] = g.players;
+        g.survival = true;
+        g.curses.set(ghost, host);
+        function play(seat: number, answer: object) {
+            g.submit(
+                g.players[seat],
+                { questionId: g.current!.q.id, answer },
+                (reply) =>
+                    assert.deepEqual(reply, { ok: true, result: 'recorded' }),
+            );
+        }
+        g.phase = 'question';
+        g.current = createQuestion('minority');
+        g.end = g.current.q.endsAt;
+        for (const n of [3, 0, 1, 2]) {
+            play(n, { index: n === 0 || n === 3 ? 0 : 1 });
+        }
+        assert.deepEqual(g.outcome, { kind: 'living', winnerId: '0' });
+        clearTimeout(g.timer);
+        g.phase = 'question';
+        g.current = createQuestion('stopwatch');
+        g.end = g.current.q.endsAt;
+        play(3, { stop: 1 });
+        play(3, { stop: 2 });
+        assert(!g.finishOrder.includes(ghost));
+        for (const player of [host, a, b]) {
+            play(player.info.seat, { stop: 1 });
+            play(player.info.seat, { stop: 2 });
+        }
+        assert.equal(g.phase, 'verdict');
+        assert.equal(g.finishOrder.length, 3);
+    } finally {
+        g.destroy();
+    }
+});
+
+test('두 명으로 시작하거나 결전에 진입해도 9종만 반복 출제한다', () => {
+    const g = new Game('DUEL');
+    try {
+        g.players = [0, 1, 2].map((seat) => ({
+            token: String(seat),
+            history: [],
+            locked: 0,
+            info: {
+                id: String(seat),
+                nickname: String(seat),
+                seat,
+                isHost: seat === 0,
+                status: 'alive',
+                connected: true,
+            },
+        }));
+        g.survival = true;
+        assert(g.allowedQuestions().includes('timing'));
+        assert(g.allowedQuestions().includes('minority'));
+        g.players[2].info.connected = false;
+        assert(!g.allowedQuestions().includes('timing'));
+        assert(!g.allowedQuestions().includes('minority'));
+        g.players[2].info.connected = true;
+        g.remaining = ['timing'];
+        g.next();
+        assert.equal(g.upcoming, 'timing');
+        g.remove(g.players[2]);
+        assert(g.duel);
+        const expected = [
+            'typing',
+            'math',
+            'reaction',
+            'oddone',
+            'memory',
+            'ink',
+            'stopwatch',
+            'shuffle',
+            'shadow',
+        ].sort();
+        assert.deepEqual(g.allowedQuestions().sort(), expected);
+        clearTimeout(g.timer);
+        g.remaining = ['timing', 'minority', 'kordle'];
+        for (let n = 0; n < 3; n++) {
+            const seen = new Set<string>();
+            for (let i = 0; i < 9; i++) {
+                g.next();
+                clearTimeout(g.timer);
+                seen.add(g.upcoming!);
+            }
+            assert.deepEqual([...seen].sort(), expected);
+        }
+    } finally {
+        g.destroy();
+    }
+});
+
+test('울타리는 힌트를 모두 채운 단일 고리만 인정한다', () => {
+    const history = new Map();
+    for (let i = 0; i < 100; i++) {
+        const { q, answer } = createQuestion('fence', history);
+        assert('clues' in q.payload && 'lines' in answer);
+        assert.equal(q.payload.clues.length, 25);
+        const hidden = q.payload.clues.filter((n) => n === null).length;
+        assert(hidden >= 8 && hidden <= 12);
+        assert(q.payload.clues.every((n) => n === null || (n >= 0 && n <= 3)));
+        assert(uniqueFence(q.payload.clues));
+        assert.equal(grade(q, answer, answer), true);
+        assert.equal(grade(q, answer, { lines: answer.lines.slice(1) }), false);
+        assert.equal(
+            grade(q, answer, { lines: [...answer.lines, 60] }),
+            undefined,
+        );
+        assert.equal(
+            grade(q, answer, { lines: [...answer.lines, answer.lines[0]] }),
+            undefined,
+        );
+    }
+    const { q, answer } = createQuestion('fence');
+    const clues = Array(25).fill(0);
+    clues[0] = 4;
+    clues[1] = clues[5] = 1;
+    clues[24] = 4;
+    clues[19] = clues[23] = 1;
+    q.payload = { clues };
+    assert.equal(
+        grade(q, answer, { lines: [0, 5, 30, 31, 24, 29, 58, 59] }),
+        false,
+    );
+});
+test('같은 방에서 문장과 단어를 모두 쓰기 전에는 다시 출제하지 않는다', () => {
+    const history = new Map();
+    for (const type of ['typing', 'kordle'] as const) {
+        assert(kordleWords.every(isKordleWord));
+        const n = type === 'typing' ? phrases.length : kordleWords.length;
+        assert(n >= (type === 'typing' ? 30 : 700));
+        const answers = Array.from({ length: n * 2 }, () =>
+            JSON.stringify(createQuestion(type, history).answer),
+        );
+        for (let i = 0; i <= n; i++) {
+            assert.equal(new Set(answers.slice(i, i + n)).size, n);
+        }
     }
 });
