@@ -22,3 +22,8 @@
 - server/index.ts는 HTTP와 Socket.IO, server/rooms.ts는 방 API, client/src는 React 화면과 연결, shared/protocol.ts는 공통 계약을 담당한다.
 - 판정은 서버에서 처리하고 개인별 비공개 정보가 노출되지 않도록 한다.
 - Node.js 20에서 npm ci 후 npm run dev로 개발한다. npm test와 npm run build로 테스트와 타입 검사, 빌드를 확인한다. 빌드 후 npm start로 실행한다.
+
+## 협업
+- docs/CONVENTION.md와 .github/PULL_REQUEST_TEMPLATE.md를 따른다.
+- dev에서 feature/이슈번호 브랜치를 만든다. main에 직접 커밋하거나 푸시하지 않는다.
+- PR 전 npm run format:check, npm run lint, npm run build, npm test를 실행한다.
