@@ -47,6 +47,16 @@ test(
         assert(address && typeof address !== 'string');
         const roomCode = 'TEST';
         const g = new Game(roomCode, () => 0);
+        g.introMs = 1500;
+        g.reverseRoll = () => false;
+        const allowed = g.allowedQuestions.bind(g);
+        g.allowedQuestions = () =>
+            allowed().filter(
+                (t) =>
+                    !['arrows', 'safe', 'circuit', 'mirrors', 'wires'].includes(
+                        t,
+                    ),
+            );
         games.set(roomCode, g);
         const open = () =>
             io('http://127.0.0.1:' + address.port, {
@@ -303,6 +313,8 @@ test('생존전의 비공개 저주와 최후 생존자', { timeout: 15000 }, as
     assert(address && typeof address !== 'string');
     const roomCode = 'SURV';
     const g = new Game(roomCode, () => 0);
+    g.introMs = 1500;
+    g.reverseRoll = () => false;
     games.set(roomCode, g);
     const clients = [0, 1, 2, 3, 4].map(() =>
         io('http://127.0.0.1:' + address.port, {
@@ -398,19 +410,23 @@ test('생존전의 비공개 저주와 최후 생존자', { timeout: 15000 }, as
     assert.equal(g.curses.size, 0);
     assert.equal(g.living.length, 2);
     clearTimeout(g.timer);
+    g.remaining = ['typing'];
     g.next();
     assert(g.duel);
     await sleep(2100);
-    assert.equal(g.view(ghost).you.canAnswer, false);
-    assert.equal(
-        (
-            await byId.get(ghost.info.id)!.emitWithAck('answer:submit', {
-                questionId: g.current!.q.id,
-                answer: {},
-            })
-        ).error.code,
-        'INVALID_PHASE',
-    );
+    assert(g.view(ghost).you.canAnswer);
+    const response = await byId
+        .get(ghost.info.id)!
+        .emitWithAck('answer:submit', {
+            questionId: g.current!.q.id,
+            answer: g.current!.answer,
+        });
+    assert.equal(response.result, 'correct');
+    assert(g.view(ghost).you.practiceSolved);
+    assert(!g.view(ghost).you.canAnswer);
+    assert.equal(g.phase, 'question');
+    assert(g.living.every((p) => g.view(p).you.canAnswer));
+    assert.equal(g.curses.size, 0);
     const finalist = g.living[0];
     g.close(finalist);
     g.confirm(
@@ -826,6 +842,11 @@ test('두 명으로 시작하거나 결전에 진입해도 13종만 반복 출�
         g.remove(g.players[2]);
         assert(g.duel);
         const expected = [
+            'arrows',
+            'safe',
+            'circuit',
+            'mirrors',
+            'wires',
             'typing',
             'math',
             'reaction',

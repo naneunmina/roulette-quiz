@@ -75,13 +75,14 @@ test('카드는 개인별로만 공개하고 오답 뒤 잠시 입력을 제한�
     assert.equal(s.score, 8);
     assert.deepEqual(new ArcadeProgress().view().removed, []);
 });
-test('블록은 5×5 이내에 5층 이하로 쌓이고 전체 개수만 정답이다', () => {
+test('블록은 5×5 이내에 3층 이하로 쌓이고 전체 개수만 정답이다', () => {
     for (let i = 0; i < 100; i++) {
         const b = arcadeBoard('blocks', []),
             s = new ArcadeProgress();
         assert(b.kind === 'blocks');
         assert.equal(b.heights.length, 25);
-        assert(b.heights.every((h) => h >= 0 && h <= 5));
+        assert(b.heights.filter(Boolean).length <= 9);
+        assert(b.heights.every((h) => h >= 0 && h <= 3));
         assert.equal(s.play(b, { count: 126 }, [], 1), 'invalid');
         assert.equal(s.play(b, { count: 1 }, [], 2), 'wrong');
         assert.equal(
