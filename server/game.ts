@@ -1560,7 +1560,7 @@ export class Game {
             }
             return;
         }
-        const delay = q.type === 'shuffle' ? 2000 : 5000;
+        const delay = q.type === 'shuffle' || q.type === 'shadow' ? 2000 : 5000;
         p.locked = now + delay;
         ack({ ok: true, result: 'wrong', lockedUntil: p.locked });
         this.sync();
