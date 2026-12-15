@@ -2217,19 +2217,24 @@ select {
         stroke-dashoffset: 0;
     }
 }
+main:has(> .room-chat) {
+    --chat-width: clamp(232px, 19vw, 310px);
+}
+@media (min-width: 901px) {
+    main:has(> .room-chat) > .panel {
+        max-width: calc(100vw - var(--chat-width) - 56px);
+        translate: max(0px, calc(50% - 50vw + var(--chat-width) + 32px)) 0;
+    }
+}
 .room-chat {
     position: fixed;
     z-index: 10;
-    bottom: 18px;
-    right: 20px;
-    max-width: calc(100vw - 40px);
+    bottom: 16px;
+    left: 16px;
+    width: var(--chat-width);
     font: 500 15px/1.5 var(--ui);
     text-align: left;
     color: #eee3d4;
-    pointer-events: auto;
-}
-.room-chat:has(form) {
-    width: 320px;
     padding: 14px;
     background: #151213f7;
     border: 1px solid #73583c;
@@ -2241,26 +2246,29 @@ select {
     font-size: 14px;
     padding: 9px 12px;
 }
-.room-chat .chat-open,
-.room-chat .chat-head button {
-    background: #211a16;
-    border: 1px solid #7b6149;
-    color: #f1d9b4;
-}
-.room-chat .chat-open b {
-    background: #aa3527;
-    color: white;
-    border-radius: 12px;
-    padding: 1px 6px;
-}
 .chat-head {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
     font-weight: 700;
+    color: #edce9e;
+}
+@media (max-width: 900px) {
+    main:has(> .room-chat) {
+        padding-bottom: 200px;
+    }
+    main:has(> .room-chat) > .panel {
+        max-width: 92vw;
+        margin-inline: auto;
+    }
+    main .room-chat {
+        width: calc(100vw - 32px);
+        padding: 8px;
+    }
+    main .room-chat [role='log'] {
+        height: 60px;
+        margin: 6px 0;
+    }
 }
 .room-chat [role='log'] {
-    height: min(34vh, 270px);
+    height: min(23vh, 210px);
     overflow: auto;
     overscroll-behavior: contain;
     overflow-wrap: anywhere;
