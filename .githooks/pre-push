@@ -1,0 +1,8 @@
+#!/bin/sh
+[ "$1" = origin ] || exit 0
+while read -r local_ref local_sha remote_ref remote_sha; do
+    if [ "$remote_ref" = refs/heads/main ]; then
+        echo 'origin/main 직접 푸시 금지. dev에서 PR을 올려 주세요.' >&2
+        exit 1
+    fi
+done

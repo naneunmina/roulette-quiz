@@ -1,10 +1,52 @@
-body { margin:0; display:grid; place-items:center; min-height:100dvh; background:radial-gradient(ellipse at top,#352351,#100f18 75%); color:white; font:16px system-ui }
-main { text-align:center; width:min(86vw,360px) }
-small,output { color:#b9ff94 }
-h1 { font-size:3.5rem; letter-spacing:-.06em; margin:16px 0 36px }
-button,input { border:none; border-radius:14px; padding:16px; font:bold 17px system-ui }
-button { cursor:pointer; background:#b9ff94; color:#181524 }
-main>button { width:100% }
-form { display:flex; gap:10px; margin:12px 0 24px }
-input { flex:1; min-width:0; background:#ffffff12; color:white; letter-spacing:.15em }
-form button { background:#dfd1ff }
+body {
+    margin: 0;
+    display: grid;
+    place-items: center;
+    min-height: 100dvh;
+    background: radial-gradient(ellipse at top, #352351, #100f18 75%);
+    color: white;
+    font: 16px system-ui;
+}
+main {
+    text-align: center;
+    width: min(86vw, 360px);
+}
+small,
+output {
+    color: #b9ff94;
+}
+h1 {
+    font-size: 3.5rem;
+    letter-spacing: -0.06em;
+    margin: 16px 0 36px;
+}
+button,
+input {
+    border: none;
+    border-radius: 14px;
+    padding: 16px;
+    font: bold 17px system-ui;
+}
+button {
+    cursor: pointer;
+    background: #b9ff94;
+    color: #181524;
+}
+main > button {
+    width: 100%;
+}
+form {
+    display: flex;
+    gap: 10px;
+    margin: 12px 0 24px;
+}
+input {
+    flex: 1;
+    min-width: 0;
+    background: #ffffff12;
+    color: white;
+    letter-spacing: 0.15em;
+}
+form button {
+    background: #dfd1ff;
+}

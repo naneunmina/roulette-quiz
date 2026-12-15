@@ -1,0 +1,11 @@
+#!/bin/sh
+title=$(head -n 1 "$1")
+if ! echo "$title" | grep -Eq '^:[a-z0-9_+-]+: (feat|refactor|fix|docs|style|test|chore|deps|perf|move|remove|revert|wip): [^[:space:]]' ||
+    grep -Ei '^[[:alnum:]]+(-[[:alnum:]]+)+:[[:space:]]' "$1" >/dev/null; then
+    echo 'docs/CONVENTION.md §1을 확인하세요. 예시  :wrench: chore: 설정 변경' >&2
+    exit 1
+fi
+case "$title" in
+    ':sparkles: feat:'*|':hammer: refactor:'*|':ambulance: fix:'*|':memo: docs:'*|':lipstick: style:'*|':white_check_mark: test:'*|':wrench: chore:'*|':package: deps:'*|':zap: perf:'*|':truck: move:'*|':fire: remove:'*|':rewind: revert:'*|':construction: wip:'*) ;;
+    *) echo '경고: 이모지와 타입의 조합을 확인하세요.' >&2 ;;
+esac
