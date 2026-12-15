@@ -1,3 +1,5 @@
+import { kordleWords, phrases } from './bank.js';
+import { generateFence, checkFence } from './fence.js';
 import { randomInt, randomUUID } from 'node:crypto';
 import type {
     QuestionPublic,
@@ -40,13 +42,8 @@ export function marks(word: string, jamo: string[]) {
     });
     return result;
 }
-const kordleWords = (
-    '창문 장갑 풍선 공장 방석 장식 강물 산책 공원 연필 책상 달빛 설탕 별빛 공책 한글 손목 심장 정답 전등 필통 신발 사진첩 안경 찻잔 장난 천장 학교 ' +
-    '바나나 토마토 기차표 데이터 비디오 라디오 고구마 도토리 너구리 다리미 개나리 소나기 사다리 보자기 주사위 지우개 무지개 피아노 오디오 카메라 바가지 어머니 아버지 코끼리 이야기 가로수 메아리 바구니 두루미 보라색 고사리'
-)
-    .split(' ')
-    .filter(isKordleWord);
 const seconds: Record<QuestionType, number> = {
+    fence: 120,
     typing: 20,
     math: 25,
     ink: 12,
@@ -60,7 +57,56 @@ const seconds: Record<QuestionType, number> = {
     shadow: 14,
     stopwatch: 15,
 };
-export function createQuestion(type: QuestionType) {
+export type QuestionHistory = Map<QuestionType, string[]>;
+export function createQuestion(
+    type: QuestionType,
+    history: QuestionHistory = new Map(),
+) {
+    const recent = history.get(type) ?? [];
+    const remember = (key: string, limit: number) => {
+        history.set(
+            type,
+            [key, ...recent.filter((old) => old !== key)].slice(0, limit),
+        );
+    };
+    for (let attempt = 0; ; attempt++) {
+        const item = generateQuestion(type, (options) => {
+            const seen = new Set(recent);
+            const pool = options.filter((s) => !seen.has(s));
+            const word = pool[randomInt(pool.length)];
+            remember(word, options.length - 1);
+            return word;
+        });
+        if (
+            [
+                'kordle',
+                'typing',
+                'reaction',
+                'stopwatch',
+                'timing',
+                'minority',
+            ].includes(type)
+        ) {
+            return item;
+        }
+        const { payload } = item.q;
+        const key = JSON.stringify(
+            'faces' in payload
+                ? [payload.faces, payload.swaps]
+                : 'preview' in payload
+                  ? payload.preview
+                  : payload,
+        );
+        if (!recent.includes(key) || attempt >= 32) {
+            remember(key, 16);
+            return item;
+        }
+    }
+}
+function generateQuestion(
+    type: QuestionType,
+    drawText: (choices: string[]) => string,
+) {
     const startedAt = Date.now();
     const q: QuestionPublic = {
         id: randomUUID(),
@@ -72,6 +118,12 @@ export function createQuestion(type: QuestionType) {
     let answer: QuestionReveal = {};
     const pick = (a: string[]) => a[randomInt(a.length)];
     switch (type) {
+        case 'fence': {
+            const { clues, lines } = generateFence();
+            q.payload = { clues };
+            answer = { lines };
+            break;
+        }
         case 'minority':
         case 'timing':
             q.payload = {
@@ -109,14 +161,7 @@ export function createQuestion(type: QuestionType) {
             answer = { best: null };
             break;
         case 'typing': {
-            const text = pick([
-                '간장 공장 공장장은 강 공장장이고 된장 공장 공장장은 공 공장장이다',
-                '내가 그린 기린 그림은 잘 그린 기린 그림이다',
-                '저기 저 뜀틀이 내가 뛸 뜀틀인가 내가 안 뛸 뜀틀인가',
-                '경찰청 철창살은 외철창살이냐 쌍철창살이냐',
-                '저기 있는 저 말뚝이 말 맬 말뚝이냐 말 안 맬 말뚝이냐',
-                '한양 양장점 옆에 한영 양장점 한영 양장점 옆에 한양 양장점',
-            ]);
+            const text = drawText(phrases);
             q.payload = { text };
             answer = { text };
             break;
@@ -176,7 +221,7 @@ export function createQuestion(type: QuestionType) {
             break;
         }
         case 'kordle': {
-            const word = pick(kordleWords);
+            const word = drawText(kordleWords);
             answer = { word };
             q.payload = { jamoCount: kordleSize, maxAttempts: 6 };
             break;
@@ -200,6 +245,9 @@ export function grade(
         return;
     }
     const payload = q.payload;
+    if ('clues' in payload && 'lines' in a) {
+        return checkFence(payload.clues, a.lines);
+    }
     if (
         'text' in key &&
         'text' in a &&

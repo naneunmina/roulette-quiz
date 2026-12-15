@@ -43,7 +43,11 @@ export function Sound({ room }: { room: Match | null }) {
     const duel = room?.duel;
     const players = room?.players.length;
     const phaseEnd = room?.phaseEndsAt;
-    const question = room?.question?.id;
+    const question =
+        room?.question?.id ??
+        (room?.phase === 'verdict' || room?.phase === 'cursing'
+            ? room.phase
+            : undefined);
     useEffect(() => {
         const ctx = audio.current;
         if (!ctx || !enabled) {

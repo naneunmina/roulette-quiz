@@ -192,7 +192,7 @@ function Guest({
                             <meshStandardMaterial {...cloth} />
                         </mesh>
                         <Visitor
-                            seat={person.seat}
+                            seat={person.mask ?? person.seat}
                             attentive={highlight || deciding}
                             soul={!!soul}
                             connected={person.connected}
@@ -240,7 +240,8 @@ function Guest({
                             0,
                             z > 0 && !highlight
                                 ? 0.84
-                                : person.seat === 1 || person.seat === 4
+                                : (person.mask ?? person.seat) === 1 ||
+                                    (person.mask ?? person.seat) === 4
                                   ? 2.15
                                   : 1.89,
                             0,

@@ -90,9 +90,23 @@ export function Verdict({
     }
     return (
         <div className='seat-picker'>
-            <small>
-                {curse ? '저주할 참가자' : '판정 대상'} · {seconds}초
-            </small>
+            <div
+                className={'decision-clock' + (seconds <= 5 ? ' urgent' : '')}
+                role='timer'
+            >
+                <span>{curse ? '저주 선택' : '선택 확정까지'}</span>
+                <strong>{seconds}초</strong>
+                <progress
+                    max={10}
+                    value={seconds}
+                    aria-label='선택 남은 시간'
+                />
+            </div>
+            {curse && (
+                <small>
+                    다른 영혼과 같은 대상을 골라도 저주는 한 번만 발동해요.
+                </small>
+            )}
             <div className='seat-controls'>
                 <button
                     aria-label='이전 생존자'

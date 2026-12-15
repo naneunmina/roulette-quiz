@@ -1,5 +1,5 @@
 import { product } from '../shared/stopwatch.js';
-import { questionNames } from '../shared/protocol.js';
+import { questionNames, masks, kordleHintDelay } from '../shared/protocol.js';
 import { randomUUID, randomInt } from 'node:crypto';
 import type { Server, Socket } from 'socket.io';
 import type {
@@ -9,7 +9,13 @@ import type {
     QuestionType,
     ErrorCode,
 } from '../shared/protocol.js';
-import { createQuestion, grade, marks, split } from './questions/index.js';
+import {
+    type QuestionHistory,
+    createQuestion,
+    grade,
+    marks,
+    split,
+} from './questions/index.js';
 
 type Player = {
     info: PlayerPublic;
@@ -52,13 +58,18 @@ export class Game {
         }
         this.close(winner);
     }
+    practiceSolved = new Set<Player>();
+    hintIndex = 0;
     choices = new Map<Player, number>();
     finishChoices() {
         const q = this.current?.q;
         if (!q || !('range' in q.payload)) {
             return;
         }
-        const values = [...this.choices.values()];
+        const competing = [...this.choices].filter(([player]) =>
+            this.eligible(player),
+        );
+        const values = competing.map(([, value]) => value);
         if (!this.survival && values.length) {
             for (let i = 0; i < 3; i++) {
                 values.push(randomInt(1, q.payload.range + 1));
@@ -73,7 +84,7 @@ export class Game {
                       : ' · 승리한 값 ' + result)
                 : '제출 없음',
         };
-        this.close([...this.choices].find(([, n]) => n === result)?.[0]);
+        this.close(competing.find(([, n]) => n === result)?.[0]);
     }
     allChosen() {
         return (
@@ -132,6 +143,7 @@ export class Game {
     phase: Match['phase'] = 'lobby';
     current?: ReturnType<typeof createQuestion>;
     outcome: Match['lastOutcome'] = null;
+    private history: QuestionHistory = new Map();
     remaining: QuestionType[] = [];
     round = 0;
     end: number | null = null;
@@ -232,6 +244,7 @@ export class Game {
                               since: q.startedAt,
                           })
                         : undefined,
+                practiceSolved: this.practiceSolved.has(p),
                 choice: this.choices.get(p),
                 playerId: p.info.id,
                 status: p.info.status,
@@ -239,7 +252,8 @@ export class Game {
                 lockedUntil: p.locked > now ? p.locked : null,
                 canAnswer:
                     active &&
-                    this.eligible(p) &&
+                    (!this.duel || p.info.status === 'alive') &&
+                    !this.practiceSolved.has(p) &&
                     !this.choices.has(p) &&
                     this.watch.get(p)?.times.length !== 2 &&
                     now < (this.end ?? 0) &&
@@ -248,6 +262,18 @@ export class Game {
                 kordle:
                     q?.type === 'kordle'
                         ? {
+                              hint:
+                                  active &&
+                                  answer &&
+                                  'word' in answer &&
+                                  now >= q.startedAt + kordleHintDelay
+                                      ? {
+                                            index: this.hintIndex,
+                                            letter: split(answer.word)[
+                                                this.hintIndex
+                                            ],
+                                        }
+                                      : undefined,
                               attempts: p.history,
                               attemptsLeft: 6 - p.history.length,
                           }
@@ -268,6 +294,7 @@ export class Game {
     remove(p: Player) {
         clearTimeout(p.expiry);
         this.clearPlayer(p);
+        this.practiceSolved.delete(p);
         this.choices.delete(p);
         this.watch.delete(p);
         this.players = this.players.filter((x) => x !== p);
@@ -298,6 +325,22 @@ export class Game {
             this.result();
             return;
         }
+        const pending =
+            this.phase === 'intro'
+                ? this.upcoming
+                : this.phase === 'question'
+                  ? this.current?.q.type
+                  : null;
+        if (
+            this.survival &&
+            pending &&
+            !this.allowedQuestions().includes(pending)
+        ) {
+            clearTimeout(this.timer);
+            clearTimeout(this.signal);
+            this.next();
+            return;
+        }
         if (this.allChosen()) {
             this.finishChoices();
             return;
@@ -326,13 +369,22 @@ export class Game {
             winnerId: this.view(this.players[0]).winnerId,
         });
     }
+    allowedQuestions() {
+        const duel = this.living.length === 2;
+        const voters = this.players.filter(
+            (p) => p.info.connected && this.eligible(p),
+        ).length;
+        return types.filter((type) => {
+            if (type === 'minority' || type === 'timing') {
+                return !duel && voters >= 3;
+            }
+            return !duel || (type !== 'kordle' && type !== 'fence');
+        });
+    }
     next() {
         this.duel = this.survival && this.living.length === 2;
         if (this.duel) {
             this.curses.clear();
-            this.remaining = this.remaining.filter(
-                (t) => t !== 'kordle' && t !== 'minority',
-            );
         }
         this.skipped = false;
         this.fallenSeat = null;
@@ -345,28 +397,14 @@ export class Game {
                 this.finish();
                 return;
             }
+            const allowed = this.allowedQuestions();
+            this.remaining = this.remaining.filter((t) => allowed.includes(t));
             if (!this.remaining.length) {
-                this.remaining = types.filter(
-                    (t) => !this.duel || (t !== 'kordle' && t !== 'minority'),
-                );
+                this.remaining = allowed;
             }
-        }
-
-        if (!this.remaining.length) {
+        } else if (!this.remaining.length) {
             this.finish();
             return;
-        }
-        const few =
-            this.survival &&
-            this.players.filter((p) => this.eligible(p) && p.info.connected)
-                .length < 3;
-        if (few) {
-            this.remaining = this.remaining.filter((t) => t !== 'minority');
-            if (!this.remaining.length) {
-                this.remaining = types.filter(
-                    (t) => t !== 'minority' && (!this.duel || t !== 'kordle'),
-                );
-            }
         }
         const available = this.remaining.filter((t) => t !== this.upcoming);
         this.upcoming = available.length
@@ -379,6 +417,7 @@ export class Game {
         this.round++;
         this.phase = 'intro';
         this.outcome = null;
+        this.practiceSolved.clear();
         this.choices.clear();
         this.watch.clear();
         this.finishOrder = [];
@@ -392,10 +431,17 @@ export class Game {
         this.sync();
         this.timer = setTimeout(() => {
             const type = this.upcoming!;
-            this.current = createQuestion(type);
+            this.current = createQuestion(type, this.history);
             const { q } = this.current;
             this.phase = 'question';
             this.end = q.endsAt;
+            if (type === 'kordle' && 'jamoCount' in q.payload) {
+                this.hintIndex = randomInt(q.payload.jamoCount);
+                this.signal = setTimeout(
+                    () => this.sync(),
+                    Math.max(0, q.startedAt + kordleHintDelay - Date.now()),
+                );
+            }
             this.sync();
             if (
                 type === 'shadow' &&
@@ -548,7 +594,12 @@ export class Game {
         clearTimeout(this.timer);
         this.curser = undefined;
         this.phase = 'result';
-        const duration = this.current?.q.type === 'stopwatch' ? 4500 : 3000;
+        const duration =
+            this.current?.q.type === 'fence'
+                ? 6000
+                : this.current?.q.type === 'stopwatch'
+                  ? 4500
+                  : 3000;
         this.end = Date.now() + duration;
         this.sync();
         this.timer = setTimeout(() => this.next(), duration);
@@ -570,12 +621,8 @@ export class Game {
                 '최종 결전은 생존자만 참여합니다.',
             );
         }
-        if (this.curses.has(p)) {
-            return fail(
-                ack,
-                'CURSE_PENDING',
-                '저주가 풀리면 다시 참여할 수 있어요.',
-            );
+        if (this.practiceSolved.has(p)) {
+            return fail(ack, 'INVALID_PHASE', '이미 정답을 맞혔습니다.');
         }
         if (p.history.length >= 6) {
             return fail(ack, 'ATTEMPTS_EXHAUSTED', '기회를 모두 썼어요.');
@@ -634,7 +681,7 @@ export class Game {
             );
             record.since = now;
             this.watch.set(p, record);
-            if (record.times.length === 2) {
+            if (record.times.length === 2 && this.eligible(p)) {
                 this.finishOrder.push(p);
             }
             ack({ ok: true, result: 'recorded' });
@@ -657,6 +704,11 @@ export class Game {
             return fail(ack, 'INVALID_ANSWER', '답의 형식을 확인하세요.');
         }
         if (correct) {
+            if (this.curses.has(p)) {
+                this.practiceSolved.add(p);
+                p.socket?.emit('state:update', this.view(p));
+                return ack({ ok: true, result: 'correct' });
+            }
             this.close(p);
             return ack({ ok: true, result: 'correct' });
         }
@@ -751,6 +803,14 @@ export function connect(io: Server) {
                 p = {
                     token: randomUUID(),
                     info: {
+                        mask: [seat, ...masks.keys()].find(
+                            (n) =>
+                                !g.players.some(
+                                    (other) =>
+                                        (other.info.mask ?? other.info.seat) ===
+                                        n,
+                                ),
+                        ),
                         nickname,
                         id: randomUUID(),
                         status: 'alive',
@@ -802,7 +862,26 @@ export function connect(io: Server) {
                     '대기실에서만 변경할 수 있어요.',
                 );
             }
-            if (typeof data?.ready === 'boolean') {
+            if (
+                Number.isInteger(data?.mask) &&
+                data.mask >= 0 &&
+                data.mask < masks.length
+            ) {
+                if (
+                    g.players.some(
+                        (x) =>
+                            x !== p &&
+                            (x.info.mask ?? x.info.seat) === data.mask,
+                    )
+                ) {
+                    return fail(
+                        ack,
+                        'MASK_TAKEN',
+                        '다른 참가자가 먼저 고른 가면입니다.',
+                    );
+                }
+                p.info.mask = data.mask;
+            } else if (typeof data?.ready === 'boolean') {
                 p.info.ready = data.ready;
             } else {
                 return fail(ack, 'INVALID_ANSWER', '설정을 확인하세요.');
@@ -884,6 +963,7 @@ export function connect(io: Server) {
                         x.history = [];
                         x.locked = 0;
                     }
+                    g.practiceSolved.clear();
                     g.choices.clear();
                     g.duel = false;
                     g.survival = false;
@@ -917,12 +997,7 @@ export function connect(io: Server) {
                         );
                     }
                     g.survival = event !== 'practice:start';
-                    g.remaining = types.filter(
-                        (t) =>
-                            t !== 'minority' ||
-                            !g.survival ||
-                            g.players.length > 2,
-                    );
+                    g.remaining = [...types];
                     if (!g.survival && types.includes(data?.first)) {
                         g.remaining = [data.first];
                     }

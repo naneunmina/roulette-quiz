@@ -10,7 +10,7 @@ export type ErrorCode =
     | 'QUESTION_CLOSED'
     | 'LOCKED'
     | 'ATTEMPTS_EXHAUSTED'
-    | 'CURSE_PENDING'
+    | 'MASK_TAKEN'
     | 'INVALID_ANSWER'
     | 'NOT_SHOOTER'
     | 'NOT_CURSER'
@@ -31,6 +31,7 @@ export type Phase =
     | 'gameover';
 
 export const questionNames = {
+    fence: '울타리 치기',
     typing: '잰말놀이 타이핑',
     kordle: '꼬들',
     math: '세 장의 계약',
@@ -60,7 +61,19 @@ export interface InkPrompt {
 
 export type PlayerStatus = 'alive' | 'soul';
 
+export const masks = [
+    '여우',
+    '산토끼',
+    '산양',
+    '올빼미',
+    '사슴',
+    '자칼',
+    '흑표범',
+    '은빛 늑대',
+] as const;
+export const kordleHintDelay = 75000;
 export interface PlayerPublic {
+    mask?: number;
     id: string; // 공개 ID (예: "p_7f3a")
     nickname: string; // 1~10자
     seat: number; // 0~5, 원탁 자리 순서 (시계 방향)
@@ -85,12 +98,13 @@ export interface QuestionPublic {
 }
 
 export interface YouView {
+    practiceSolved?: boolean;
     choice?: number;
     watch?: { times: number[]; since: number };
     playerId: string;
     status: PlayerStatus;
     lockedUntil: number | null; // 오답 잠금 해제 시각
-    canAnswer: boolean; // 지금 답을 낼 수 있는지 (잠금·시도 소진·저주 대기 반영)
+    canAnswer: boolean; // 지금 답을 낼 수 있는지 (잠금·시도 소진·연습 정답 반영)
     curseActive?: boolean; // 영혼 전용. 내가 건 저주가 아직 살아있는지
     kordle?: KordleProgress; // kordle 문제일 때만
     // 저주받았는지는 본인에게도 보내지 않는다
@@ -118,6 +132,7 @@ export type RoundOutcome =
     | { kind: 'timeout' };
 
 export type QuestionPayload =
+    | { clues: (number | null)[] }
     | { range: number }
     | { faces: string[]; until: number; swaps: number[][] }
     | TypingPayload
@@ -128,6 +143,7 @@ export type QuestionPayload =
     | MemoryPrompt
     | InkPrompt;
 export type AnswerPayload =
+    | { lines: number[] }
     | { stop: 1 | 2 }
     | TypingAnswer
     | KordleAnswer
@@ -137,6 +153,7 @@ export type AnswerPayload =
     | Sequence;
 export type AnswerFeedback = KordleFeedback;
 export type QuestionReveal =
+    | { lines: number[] }
     | { best: number | null }
     | { text: string }
     | { word: string }
@@ -167,6 +184,7 @@ export interface KordleFeedback {
     attemptsLeft: number;
 }
 export interface KordleProgress {
+    hint?: { index: number; letter: string };
     attempts: KordleFeedback[];
     attemptsLeft: number;
 }
