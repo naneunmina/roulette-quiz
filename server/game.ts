@@ -23,7 +23,6 @@ import {
     questionNames,
     masks,
     kordleHintDelay,
-    shuffleDuration,
 } from '../shared/protocol.js';
 import { randomUUID, randomInt } from 'node:crypto';
 import type { Server, Socket } from 'socket.io';
@@ -1485,7 +1484,7 @@ export class Game {
             }
             return;
         }
-        const delay = q.type === 'shuffle' ? shuffleDuration : 5000;
+        const delay = q.type === 'shuffle' ? 2000 : 5000;
         p.locked = now + delay;
         ack({ ok: true, result: 'wrong', lockedUntil: p.locked });
         this.sync();
