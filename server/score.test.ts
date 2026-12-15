@@ -226,7 +226,7 @@ test('감각의 10초는 조기 정지와 재입력을 제외하고 10초에 가
         clearTimeout(g.timer);
     }
 });
-test('서바이벌 사다리는 패배 경로 한 명만 역방향 판정을 받는다', () => {
+test('서바이벌 사다리는 패배 경로 한 명만 역방향 판정을 받는다', async () => {
     const g = new Game('LOSS', (limit) => limit - 1);
     setup(g, 3);
     g.scoreMode = false;
@@ -238,8 +238,13 @@ test('서바이벌 사다리는 패배 경로 한 명만 역방향 판정을 받
     assert('kind' in board && board.kind === 'ladder');
     board.prize = ladderPath(1, board.rungs).at(-1)!;
     g.finishArcade();
+    assert.equal(g.view(g.players[0]).phase, 'announcement');
+    assert.equal(g.view(g.players[0]).announcement?.playerId, '1');
+    assert.equal(g.spared, null);
+    assert.equal(g.chancesLeft, 6);
+    await new Promise((resolve) => setTimeout(resolve, 3100));
     clearTimeout(g.timer);
-    assert.equal(g.phase, 'result');
+    assert.equal(g.view(g.players[0]).phase, 'result');
     assert.equal(g.spared, '1');
     assert.equal(g.chancesLeft, 5);
 });

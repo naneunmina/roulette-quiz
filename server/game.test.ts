@@ -303,7 +303,7 @@ test(
     },
 );
 
-test('생존전의 비공개 저주와 최후 생존자', { timeout: 15000 }, async (t) => {
+test('생존전의 비공개 저주와 최후 생존자', { timeout: 22000 }, async (t) => {
     const http = createServer();
     const server = new Server(http);
     connect(server);
@@ -407,6 +407,13 @@ test('생존전의 비공개 저주와 최후 생존자', { timeout: 15000 }, as
         true,
     );
     assert(g.curseTriggered);
+    assert.equal(g.phase, 'announcement');
+    const notice = g.view(ghost).announcement;
+    assert(notice);
+    assert.equal(g.living.length, 3);
+    assert.equal(g.eliminated, null);
+    await sleep(3100);
+    assert.equal(g.eliminated, notice.nickname);
     assert.equal(g.curses.size, 0);
     assert.equal(g.living.length, 2);
     clearTimeout(g.timer);
@@ -938,7 +945,7 @@ test('같은 방에서 문장과 단어를 모두 쓰기 전에는 다시 출제
     }
 });
 
-test('야바위 오답자는 혼자 다시 추적한 뒤 같은 정답으로 재도전한다', () => {
+test('야바위 오답자만 2초 동안 잠기고 같은 배치로 재도전한다', () => {
     const game = new Game('CARD');
     try {
         game.survival = true;
@@ -978,7 +985,14 @@ test('야바위 오답자는 혼자 다시 추적한 뒤 같은 정답으로 재
                     lockedUntil: me.locked,
                 }),
         );
-        assert(me.locked >= before + 6900);
+        assert(me.locked >= before + 2000);
+        assert(me.locked <= Date.now() + 2000);
+        game.submit(me, { questionId: q.id, answer }, (r) =>
+            assert.deepEqual(r, {
+                ok: false,
+                error: { code: 'LOCKED', message: '잠시 기다려 주세요.' },
+            }),
+        );
         assert.equal(game.view(other).you.lockedUntil, null);
         assert.equal(game.end, q.endsAt);
         me.locked = 0;
@@ -989,4 +1003,80 @@ test('야바위 오답자는 혼자 다시 추적한 뒤 같은 정답으로 재
     } finally {
         game.destroy();
     }
+});
+
+test('방 채팅은 같은 방에만 전송하고 발신자 위조, 잘못된 메시지와 도배를 막는다', async (t) => {
+    const http = createServer();
+    const server = new Server(http);
+    connect(server);
+    http.listen(0, '127.0.0.1');
+    await once(http, 'listening');
+    const address = http.address();
+    assert(address && typeof address !== 'string');
+    const rooms = ['CHAT1', 'CHAT2'].map((code) => new Game(code));
+    for (const room of rooms) {
+        games.set(room.code, room);
+    }
+    const clients = ['하나', '둘', '셋'].map(() =>
+        io('http://127.0.0.1:' + address.port, {
+            transports: ['websocket'],
+            reconnection: false,
+        }),
+    );
+    t.after(() => {
+        for (const client of clients) {
+            client.close();
+        }
+        for (const room of rooms) {
+            room.destroy();
+        }
+        void server.close();
+    });
+    const [a, b, c] = clients;
+    assert.equal(
+        (await a.emitWithAck('chat:send', { text: '안녕' })).error.code,
+        'NOT_IN_ROOM',
+    );
+    for (const [i, client] of clients.entries()) {
+        assert(
+            (
+                await client.emitWithAck('room:join', {
+                    roomCode: i === 2 ? 'CHAT2' : 'CHAT1',
+                    nickname: ['하나', '둘', '셋'][i],
+                })
+            ).ok,
+        );
+    }
+    for (const text of ['  ', '가'.repeat(201), 1]) {
+        assert.equal(
+            (await a.emitWithAck('chat:send', { text })).error.code,
+            'INVALID_CHAT',
+        );
+    }
+    let leaked = false;
+    c.on('chat:message', () => {
+        leaked = true;
+    });
+    const received = new Promise<void>((resolve) =>
+        b.once('chat:message', (msg) => {
+            assert.equal(msg.nickname, '하나');
+            assert.equal(msg.text, '안녕');
+            assert.equal(msg.playerId, rooms[0].players[0].info.id);
+            resolve();
+        }),
+    );
+    const replies = await Promise.all(
+        [' 안녕 ', '연속'].map((text) =>
+            a.emitWithAck('chat:send', {
+                text,
+                nickname: '셋',
+                roomCode: 'CHAT2',
+            }),
+        ),
+    );
+    assert(replies[0].ok);
+    assert.equal(replies[1].error.code, 'CHAT_RATE_LIMIT');
+    await received;
+    await c.emitWithAck('room:profile', { ready: true });
+    assert(!leaked);
 });

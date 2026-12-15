@@ -111,17 +111,9 @@ function Ladder({
     const { lanes, rungs, prize } = board;
     const x = (i: number) => 60 + i * 120;
     const width = lanes.length * 120;
-    const progress = Math.max(
-        0,
-        Math.min(
-            1,
-            elapsed < 5700
-                ? (elapsed - 600) / 5600
-                : elapsed < 6500
-                  ? 5100 / 5600
-                  : (elapsed - 1400) / 5600,
-        ),
-    );
+    // Start at the server's reveal position, then let the browser interpolate between ticks.
+    const [offset] = useState(() => Math.max(0, elapsed));
+    const finished = elapsed >= 7000;
     return (
         <div className='ladder-show'>
             <svg
@@ -146,42 +138,46 @@ function Ladder({
                         d={'M' + x(r) + ' ' + (50 + i * 20) + 'h120'}
                     />
                 ))}
-                {lanes.map((_, i) => {
-                    const path = ladderPath(i, rungs);
-                    const d =
-                        path
-                            .slice(1)
-                            .reduce(
-                                (d, pos, k) =>
-                                    d + 'V' + (50 + k * 20) + 'H' + x(pos),
-                                'M' + x(i) + ' 34',
-                            ) + 'V286';
-                    return (
-                        <path
-                            key={i}
-                            d={d}
-                            pathLength='1'
-                            strokeDasharray='1'
-                            strokeDashoffset={1 - progress}
-                            style={{
-                                stroke:
-                                    path.at(-1) === prize && progress === 1
-                                        ? '#ff705c'
-                                        : i === lane
-                                          ? '#ffcf72'
-                                          : '#998578',
-                                strokeWidth: i === lane ? 5 : 3,
-                            }}
-                        />
-                    );
-                })}
+                {lanes
+                    .map((_, i) => i)
+                    .sort((a, b) => Number(a === lane) - Number(b === lane))
+                    .map((i) => {
+                        const path = ladderPath(i, rungs);
+                        const d =
+                            path
+                                .slice(1)
+                                .reduce(
+                                    (d, pos, k) =>
+                                        d + 'V' + (50 + k * 20) + 'H' + x(pos),
+                                    'M' + x(i) + ' 34',
+                                ) + 'V286';
+                        return (
+                            <path
+                                key={i}
+                                d={d}
+                                pathLength='1'
+                                strokeDasharray='1'
+                                className='ladder-trace'
+                                style={{
+                                    animationDelay: -offset + 'ms',
+                                    stroke:
+                                        path.at(-1) === prize && finished
+                                            ? '#ff705c'
+                                            : i === lane
+                                              ? '#ffcf72'
+                                              : '#998578',
+                                    strokeWidth: i === lane ? 5 : 3,
+                                }}
+                            />
+                        );
+                    })}
                 <text x={x(prize)} y='309' fill='#ff705c'>
                     패배
                 </text>
             </svg>
             <p>
                 무작위 추첨 ·{' '}
-                {progress === 1
+                {finished
                     ? '붉은 선이 패배 경로예요.'
                     : lane !== undefined && lane >= 0
                       ? '금색 선이 내 경로예요.'

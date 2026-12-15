@@ -9,7 +9,6 @@ import { Contract } from './Contract.js';
 import { Kordle } from './Kordle.js';
 import React, { useEffect, useRef, useState } from 'react';
 import {
-    shuffleDuration,
     inks,
     pigments,
     questionNames,
@@ -45,12 +44,7 @@ export function Puzzle({
     const remaining = Math.max(0, q.endsAt - now);
     const wait = Math.max(0, Math.ceil(((lockedUntil ?? 0) - now) / 1000));
     const covered = q.type === 'shadow' && 'faces' in a && !a.faces[0];
-    const replay = q.type === 'shuffle' && !!wait;
-    const animationStart = replay
-        ? lockedUntil! - shuffleDuration
-        : q.startedAt;
     const preview =
-        replay ||
         covered ||
         ('hideAt' in a && now < a.hideAt) ||
         ('faces' in a && now < a.until);
@@ -58,7 +52,7 @@ export function Puzzle({
     if ('faces' in a) {
         for (const [i, j] of a.swaps.slice(
             0,
-            Math.max(0, Math.floor((now - animationStart - 1000) / 620)),
+            Math.max(0, Math.floor((now - q.startedAt - 1000) / 620)),
         )) {
             [positions[i], positions[j]] = [positions[j], positions[i]];
         }
@@ -71,7 +65,11 @@ export function Puzzle({
           )
         : [];
     useEffect(() => {
-        if (!blocked && input.current) {
+        if (
+            !blocked &&
+            input.current &&
+            !document.activeElement?.closest('.room-chat')
+        ) {
             input.current.focus({ preventScroll: true });
             input.current.select();
         }
@@ -220,8 +218,6 @@ export function Puzzle({
                 : '정답입니다! 다른 참가자가 푸는 중이에요.';
     } else if (kordle?.attemptsLeft === 0) {
         status = '여섯 번의 기회를 모두 사용했습니다.';
-    } else if (replay) {
-        status = '오답 · 같은 순서로 다시 섞어요. ◆와 ★를 따라가세요.';
     } else if (preview && wait) {
         status = '오답 · 숫자 순서를 다시 기억하세요.';
     } else if (wait) {
@@ -389,7 +385,7 @@ export function Puzzle({
                         )}
                     </>
                 ) : 'faces' in a ? (
-                    <div key={animationStart} className={'mind-grid ' + q.type}>
+                    <div className={'mind-grid ' + q.type}>
                         {a.faces.map((face, i) => (
                             <button
                                 key={i}
@@ -431,7 +427,7 @@ export function Puzzle({
                                 {covered
                                     ? '?'
                                     : q.type === 'shadow' ||
-                                        now - animationStart < 1300
+                                        now - q.startedAt < 1300
                                       ? face
                                       : preview
                                         ? '✧'
