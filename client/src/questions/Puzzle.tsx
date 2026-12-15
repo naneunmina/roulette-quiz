@@ -79,7 +79,10 @@ export function Puzzle({
             return;
         }
         inFlight.current = true;
-        pending(true);
+        // Keep the deck visually stable while the duplicate-click guard is active.
+        if (q.type !== 'pairs') {
+            pending(true);
+        }
         warn('');
         try {
             const accepted = await submit(answer);
