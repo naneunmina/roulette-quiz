@@ -174,6 +174,20 @@ export class Game {
     totals = new Map<Player, number>();
     points = new Map<Player, number>();
     solved = new Set<Player>();
+    solveTimes = new Map<Player, number>();
+    finishAnswers() {
+        if (this.phase !== 'question' || !this.current) {
+            return;
+        }
+        const q = this.current.q;
+        if (q.type === 'race' || q.type === 'pairs') {
+            this.finishArcade();
+            return;
+        }
+        this.close(
+            this.survival ? this.solved.values().next().value : undefined,
+        );
+    }
     scoreRounds = 10;
     get roundCount() {
         return this.scoreMode
@@ -265,12 +279,16 @@ export class Game {
             this.totals.set(p, (this.totals.get(p) ?? 0) + points);
         }
     }
-    scoreDone() {
+    answersDone() {
         return (
-            this.scoreMode &&
+            (this.scoreMode || this.survival) &&
             this.phase === 'question' &&
+            (this.solved.size > 0 || this.current?.q.type === 'kordle') &&
             this.players.every(
-                (p) => this.solved.has(p) || p.history.length >= 6,
+                (p) =>
+                    !this.eligible(p) ||
+                    this.solved.has(p) ||
+                    p.history.length >= 6,
             )
         );
     }
@@ -392,15 +410,6 @@ export class Game {
     duel = false;
     eligible(p: Player) {
         return !this.curses.has(p) && (!this.duel || p.info.status === 'alive');
-    }
-    exhausted() {
-        return (
-            this.phase === 'question' &&
-            this.current?.q.type === 'kordle' &&
-            this.players.every(
-                (p) => !this.eligible(p) || p.history.length >= 6,
-            )
-        );
     }
     allStopped() {
         return (
@@ -606,11 +615,27 @@ export class Game {
                     this.scoreMode || this.survival
                         ? this.entrants.indexOf(p)
                         : this.practiceLane,
-                rivals:
+                solveTime: this.solveTimes.get(p),
+                completion:
                     active &&
+                    this.survival &&
                     q &&
-                    (['race', 'pairs', 'apples'].includes(q.type) ||
-                        this.scoreMode)
+                    !reversed(q.type) &&
+                    q.type !== 'apples' &&
+                    q.type !== 'timing'
+                        ? this.players
+                              .filter((x) => this.eligible(x))
+                              .map((x) => ({
+                                  id: x.info.id,
+                                  done:
+                                      this.solved.has(x) ||
+                                      this.choices.has(x) ||
+                                      this.finishOrder.includes(x),
+                                  exhausted: x.history.length >= 6,
+                              }))
+                        : undefined,
+                rivals:
+                    active && q && (q.type === 'apples' || this.scoreMode)
                         ? this.entrants
                               .filter(
                                   (x) => x !== p && this.players.includes(x),
@@ -686,6 +711,7 @@ export class Game {
         this.safeHits.delete(p);
         this.inputLag.delete(p);
         this.solved.delete(p);
+        this.solveTimes.delete(p);
         this.points.delete(p);
         this.totals.delete(p);
         this.practiceSolved.delete(p);
@@ -755,8 +781,8 @@ export class Game {
             this.finishSafe();
             return;
         }
-        if (this.scoreDone() || this.exhausted()) {
-            this.close();
+        if (this.answersDone()) {
+            this.finishAnswers();
             return;
         }
         if (this.phase === 'cursing' && this.curser === p) {
@@ -830,6 +856,7 @@ export class Game {
             }
         }
         this.solved.clear();
+        this.solveTimes.clear();
         this.points.clear();
         if (!this.remaining.length) {
             this.finish();
@@ -1028,7 +1055,7 @@ export class Game {
                     } else if (type === 'stopwatch') {
                         this.finishWatch();
                     } else {
-                        this.close();
+                        this.finishAnswers();
                     }
                 },
                 Math.max(0, q.endsAt - Date.now()),
@@ -1465,6 +1492,7 @@ export class Game {
             correct = result === 'won';
             if (
                 !this.scoreMode &&
+                !this.survival &&
                 correct &&
                 this.entrants.includes(p) &&
                 q.type !== 'blocks'
@@ -1479,22 +1507,33 @@ export class Game {
             return fail(ack, 'INVALID_ANSWER', '답의 형식을 확인하세요.');
         }
         if (correct) {
-            if (this.scoreMode) {
-                this.solved.add(p);
-                if (this.scoreDone()) {
-                    if (isArcade(q.payload) && q.type !== 'blocks') {
-                        this.finishArcade();
-                    } else {
-                        this.close();
-                    }
-                } else {
-                    this.sync();
-                }
-                return ack({ ok: true, result: 'correct' });
-            }
             if (!this.eligible(p)) {
                 this.practiceSolved.add(p);
                 this.sync();
+                return ack({ ok: true, result: 'correct' });
+            }
+            if (this.scoreMode || this.survival) {
+                this.solved.add(p);
+                this.solveTimes.set(p, now - q.startedAt);
+                if (this.answersDone()) {
+                    this.finishAnswers();
+                } else {
+                    if (
+                        this.survival &&
+                        q.type === 'kordle' &&
+                        this.solved.size === 1 &&
+                        q.endsAt > now + 30000
+                    ) {
+                        q.endsAt = now + 30000;
+                        this.end = q.endsAt;
+                        clearTimeout(this.timer);
+                        this.timer = setTimeout(
+                            () => this.finishAnswers(),
+                            30000,
+                        );
+                    }
+                    this.sync();
+                }
                 return ack({ ok: true, result: 'correct' });
             }
             this.close(p);
@@ -1511,8 +1550,11 @@ export class Game {
             };
             p.history.push(feedback);
             ack({ ok: true, result: 'wrong', lockedUntil: null, feedback });
-            if (this.scoreDone() || this.exhausted()) {
-                this.close();
+            if (
+                this.answersDone() ||
+                (!this.survival && !this.scoreMode && p.history.length >= 6)
+            ) {
+                this.finishAnswers();
             } else {
                 this.sync();
             }
@@ -1812,6 +1854,7 @@ export function connect(io: Server) {
                     g.totals.clear();
                     g.points.clear();
                     g.solved.clear();
+                    g.solveTimes.clear();
                     g.practiceSolved.clear();
                     g.entrants = [];
                     g.arcade.clear();

@@ -121,6 +121,8 @@ export interface YouView {
     arcade?: import('./arcade.js').ArcadeView;
     lane?: number;
     rivals?: { name: string; score: number; done: boolean; attempts: number }[];
+    solveTime?: number;
+    completion?: { id: string; done: boolean; exhausted: boolean }[];
     solved?: boolean;
     practiceSolved?: boolean;
     choice?: number;
