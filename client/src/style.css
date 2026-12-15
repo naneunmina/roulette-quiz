@@ -2217,3 +2217,70 @@ select {
         stroke-dashoffset: 0;
     }
 }
+.room-chat {
+    position: fixed;
+    z-index: 10;
+    bottom: 18px;
+    right: 20px;
+    max-width: calc(100vw - 40px);
+    font: 500 15px/1.5 var(--ui);
+    text-align: left;
+    color: #eee3d4;
+    pointer-events: auto;
+}
+.room-chat:has(form) {
+    width: 320px;
+    padding: 14px;
+    background: #151213f7;
+    border: 1px solid #73583c;
+    border-radius: 10px;
+    box-shadow: 0 10px 30px #0009;
+}
+.room-chat button,
+.room-chat input {
+    font-size: 14px;
+    padding: 9px 12px;
+}
+.room-chat .chat-open,
+.room-chat .chat-head button {
+    background: #211a16;
+    border: 1px solid #7b6149;
+    color: #f1d9b4;
+}
+.room-chat .chat-open b {
+    background: #aa3527;
+    color: white;
+    border-radius: 12px;
+    padding: 1px 6px;
+}
+.chat-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-weight: 700;
+}
+.room-chat [role='log'] {
+    height: min(34vh, 270px);
+    overflow: auto;
+    overscroll-behavior: contain;
+    overflow-wrap: anywhere;
+    margin: 12px 0;
+    user-select: text;
+}
+.room-chat [role='log'] div {
+    margin-bottom: 7px;
+}
+.room-chat [role='log'] b {
+    color: #ffce87;
+    margin-right: 6px;
+}
+.room-chat [role='log'] span {
+    color: #bdaea1;
+}
+.room-chat form {
+    margin: 0;
+    gap: 6px;
+}
+.room-chat small {
+    color: #ff987d;
+}

@@ -71,7 +71,11 @@ export function Puzzle({
           )
         : [];
     useEffect(() => {
-        if (!blocked && input.current) {
+        if (
+            !blocked &&
+            input.current &&
+            !document.activeElement?.closest('.room-chat')
+        ) {
             input.current.focus({ preventScroll: true });
             input.current.select();
         }

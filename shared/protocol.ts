@@ -3,6 +3,8 @@ export type ErrorCode =
     | 'ROOM_NOT_FOUND'
     | 'ROOM_FULL'
     | 'GAME_IN_PROGRESS'
+    | 'INVALID_CHAT'
+    | 'CHAT_RATE_LIMIT'
     | 'INVALID_NICKNAME'
     | 'NOT_IN_ROOM'
     | 'NOT_HOST'
@@ -236,7 +238,17 @@ export interface OddoneAnswer {
     index: number;
 } // 0부터, 행 우선
 
+export const chatLimit = 200;
+export type ChatMessage = {
+    id: string;
+    roomCode: string;
+    playerId: string;
+    nickname: string;
+    text: string;
+};
 export const events = [
+    'chat:send',
+    'chat:message',
     'room:join',
     'room:leave',
     'room:profile',

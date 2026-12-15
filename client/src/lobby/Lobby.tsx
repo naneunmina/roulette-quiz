@@ -1,3 +1,4 @@
+import { RoomChat } from './RoomChat.js';
 import { Rulebook } from './Rulebook.js';
 import { brief } from '../questions/guide.js';
 import { safeTotal, reversed } from '../../../shared/trials.js';
@@ -976,6 +977,15 @@ export function Lobby() {
                     )}
                 </>
             )}
+            {room &&
+                (room.phase === 'lobby' || room.scoreMode || room.survival) && (
+                    <RoomChat
+                        key={room.roomCode}
+                        code={room.roomCode}
+                        self={room.you.playerId}
+                        online={online}
+                    />
+                )}
             <output aria-live='polite'>{error}</output>
         </main>
     );

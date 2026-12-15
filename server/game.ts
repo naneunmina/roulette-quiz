@@ -19,6 +19,7 @@ import {
 import { ladderPath, isArcade } from '../shared/arcade.js';
 import { product } from '../shared/stopwatch.js';
 import {
+    chatLimit,
     questionNames,
     masks,
     kordleHintDelay,
@@ -46,6 +47,7 @@ type Player = {
     token: string;
     socket?: Socket;
     expiry?: NodeJS.Timeout;
+    lastChatAt?: number;
     locked: number;
     history: KordleFeedback[];
 };
@@ -1511,6 +1513,33 @@ export function connect(io: Server) {
                 run(game, member, data, ack);
             });
         }
+        handle('chat:send', (g, p, data, ack) => {
+            const raw = data?.text;
+            if (
+                typeof raw !== 'string' ||
+                raw.length > chatLimit ||
+                !raw.trim()
+            ) {
+                return fail(
+                    ack,
+                    'INVALID_CHAT',
+                    '메시지는 1~' + chatLimit + '자로 입력하세요.',
+                );
+            }
+            const now = Date.now();
+            if (now - (p.lastChatAt ?? 0) < 500) {
+                return fail(ack, 'CHAT_RATE_LIMIT', '잠시 후 다시 보내세요.');
+            }
+            p.lastChatAt = now;
+            g.broadcast('chat:message', {
+                id: randomUUID(),
+                roomCode: g.code,
+                playerId: p.info.id,
+                nickname: p.info.nickname,
+                text: raw.trim(),
+            });
+            ack({ ok: true });
+        });
         socket.on('room:join', (data, ack) => {
             if (typeof ack !== 'function') {
                 return;
