@@ -4,7 +4,6 @@ Node.js 20 환경에서 프로젝트 루트에서 실행합니다.
 
 ```sh
 npm ci
-git config --local core.hooksPath .githooks
 npm run dev
 ```
 
@@ -16,4 +15,16 @@ http://localhost:3000 에서 서버 연결, 방 생성과 코드 조회를 확�
 - npm start — 빌드 결과를 한 서버에서 제공
 - GET /healthz — 서버 상태 확인
 
-기획서.md와 API명세.md를 기준으로 개발합니다. 새로 클론할 때마다 위 Git 설정을 실행합니다. 훅 실행 권한이 없다면 chmod +x .githooks/pre-commit 을 실행합니다.
+기획서.md와 API명세.md를 기준으로 개발합니다. npm ci로 Husky 훅을 설치합니다. 훅 복구는 npm run prepare로 실행합니다.
+
+## 협업
+
+[팀 규칙](docs/CONVENTION.md)에 따라 dev에서 feature/이슈번호 브랜치를 만들고 dev로 PR을 올립니다. main에는 dev에서만 PR을 올립니다. 로컬 훅이 main 커밋과 origin/main 푸시를 차단합니다.
+
+npm run format으로 서식을 정리합니다. PR과 dev 푸시에서 다음 검사를 실행합니다.
+
+```sh
+npm run format:check && npm run lint && npm run build && npm test
+```
+
+PR 커밋 메시지는 대상 브랜치의 .githooks/commit-msg로 검사합니다. 최초 도입 시 대상 브랜치에 훅이 없으면 경고만 표시합니다.

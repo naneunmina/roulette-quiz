@@ -1,2 +1,6 @@
 #!/bin/sh
+if [ "$(git branch --show-current)" = main ]; then
+    echo 'main 직접 커밋 금지. dev에서 feature 브랜치를 만들어 주세요.' >&2
+    exit 1
+fi
 exec git diff --cached --check

@@ -1,0 +1,26 @@
+name: Commit Message
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  messages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check PR commits using base branch rules
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if ! git cat-file -e "$BASE:.githooks/commit-msg" 2>/dev/null; then
+            echo "::warning::Initial setup — base branch has no commit hook yet"
+            exit 0
+          fi
+          git show "$BASE:.githooks/commit-msg" > "$RUNNER_TEMP/check-message"
+          git rev-list "$BASE..$HEAD_SHA" > "$RUNNER_TEMP/commits"
+          while read -r sha; do
+            git show -s --format=%B "$sha" > "$RUNNER_TEMP/message"
+            sh "$RUNNER_TEMP/check-message" "$RUNNER_TEMP/message"
+          done < "$RUNNER_TEMP/commits"
