@@ -31,6 +31,11 @@ export function Kordle({
             }
         }),
     );
+    const hint = progress.hint;
+    if (hint) {
+        fixed[hint.index] = hint.letter;
+        known.set(hint.letter, 'correct');
+    }
     const duplicate = attempts.some((row) => row.guess === word);
     const invalid =
         word.length > 3 ||
@@ -82,6 +87,14 @@ export function Kordle({
             </div>
             <div className='clues'>
                 <b>한글 2~3글자 · 자모 {count}칸</b>
+                <div className='letter-hint' role='status'>
+                    {hint
+                        ? '힌트 · ' +
+                          (hint.index + 1) +
+                          '번째 칸은 ' +
+                          hint.letter
+                        : '1분 15초가 남으면 자모 한 칸을 공개해요.'}
+                </div>
                 <p>
                     창문 → ㅊ ㅏ ㅇ ㅁ ㅜ ㄴ<br />
                     바나나 → ㅂ ㅏ ㄴ ㅏ ㄴ ㅏ

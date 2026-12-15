@@ -1,3 +1,4 @@
+import { Fence } from './Fence.js';
 import { Stopwatch } from './Stopwatch.js';
 import { Contract } from './Contract.js';
 import { Kordle } from './Kordle.js';
@@ -171,6 +172,7 @@ export function Puzzle({
         </form>
     );
     const titles = {
+        fence: '숫자에 맞춰 하나의 닫힌 고리를 만드세요',
         minority: '더 적은 사람이 고를 문을 선택하세요',
         timing: '남과 겹치지 않게 먼저 누르세요',
         shadow: covered
@@ -187,7 +189,7 @@ export function Puzzle({
         reaction: '신호가 바뀌면 누르세요',
         kordle: '자모 6개로 된 단어를 추리하세요',
         oddone: '혼자 다른 기호를 찾으세요',
-        ink: '글자의 뜻이 아닌 잉크색을 고르세요',
+        ink: '가운데 글자는 무슨 색으로 쓰였나요?',
         memory: preview
             ? '숫자의 위치를 기억하세요'
             : '1부터 5까지 순서대로 누르세요',
@@ -199,8 +201,8 @@ export function Puzzle({
         status = '최종 결전 관전 중 · 두 생존자만 답할 수 있어요.';
     } else if (room.you.choice !== undefined) {
         status = '내 선택 ' + room.you.choice + ' · 다른 참가자를 기다리는 중';
-    } else if (curseActive) {
-        status = '저주가 풀리면 다시 참여할 수 있습니다.';
+    } else if (room.you.practiceSolved) {
+        status = '정답입니다! 다른 참가자가 푸는 중이에요.';
     } else if (kordle?.attemptsLeft === 0) {
         status = '여섯 번의 기회를 모두 사용했습니다.';
     } else if (preview && wait) {
@@ -221,6 +223,9 @@ export function Puzzle({
         <>
             <div className='qmeta'>
                 <b>{questionNames[q.type]}</b>
+                {curseActive && (
+                    <small>저주 유지 중 · 연습 참여 · 승부 제외</small>
+                )}
                 <strong className={remaining <= 5000 ? 'urgent' : ''}>
                     {q.type === 'kordle'
                         ? Math.floor(Math.ceil(remaining / 1000) / 60) +
@@ -235,7 +240,9 @@ export function Puzzle({
             <progress max={q.endsAt - q.startedAt} value={remaining} />
             <h2>{titles[q.type]}</h2>
             <fieldset disabled={blocked}>
-                {'range' in a ? (
+                {'clues' in a ? (
+                    <Fence clues={a.clues} send={(lines) => send({ lines })} />
+                ) : 'range' in a ? (
                     <>
                         <div className={'mind-grid ' + q.type}>
                             {Array.from(
@@ -374,6 +381,10 @@ export function Puzzle({
                         >
                             {a.label}
                         </div>
+                        <p>
+                            단어를 읽지 말고 글자 색과 같은 이름의 버튼을
+                            누르세요.
+                        </p>
                         <div className='ink-grid'>
                             {a.options.map((n, i) => (
                                 <button

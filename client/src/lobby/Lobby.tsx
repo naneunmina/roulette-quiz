@@ -1,7 +1,8 @@
+import { FenceBoard } from '../questions/Fence.js';
 import { useSeatChoice } from './useSeatChoice.js';
 import { Verdict } from './Verdict.js';
 import { Records } from '../questions/Stopwatch.js';
-import { inks, questionNames } from '../../../shared/protocol.js';
+import { inks, questionNames, masks } from '../../../shared/protocol.js';
 import { Sound, RoundTitle } from './Effects.js';
 import React, { useEffect, useState } from 'react';
 import { socket } from '../net/socket.js';
@@ -175,27 +176,29 @@ export function Lobby() {
     const payload = last.current?.payload;
     const solution =
         reveal &&
-        ('best' in reveal
-            ? reveal.best === null
-                ? '완료 기록 없음'
-                : reveal.best + '점'
-            : 'chosen' in reveal && Array.isArray(reveal.chosen)
-              ? reveal.chosen.join(' + ') +
-                ' = ' +
-                reveal.chosen.reduce((x, y) => x + y, 0)
-              : 'index' in reveal
-                ? payload && 'options' in payload
-                    ? inks[payload.options[Number(reveal.index)]]
-                    : payload && 'cols' in payload
-                      ? Math.floor(Number(reveal.index) / payload.cols) +
-                        1 +
-                        '행 ' +
-                        ((Number(reveal.index) % payload.cols) + 1) +
-                        '열'
-                      : Number(reveal.index) + 1 + '번째 칸'
-                : 'sequence' in reveal && Array.isArray(reveal.sequence)
-                  ? reveal.sequence.map((n) => n + 1).join(' → ') + '번 칸'
-                  : Object.values(reveal)[0]);
+        ('lines' in reveal
+            ? '울타리 완성 예시'
+            : 'best' in reveal
+              ? reveal.best === null
+                  ? '완료 기록 없음'
+                  : reveal.best + '점'
+              : 'chosen' in reveal && Array.isArray(reveal.chosen)
+                ? reveal.chosen.join(' + ') +
+                  ' = ' +
+                  reveal.chosen.reduce((x, y) => x + y, 0)
+                : 'index' in reveal
+                  ? payload && 'options' in payload
+                      ? inks[payload.options[Number(reveal.index)]]
+                      : payload && 'cols' in payload
+                        ? Math.floor(Number(reveal.index) / payload.cols) +
+                          1 +
+                          '행 ' +
+                          ((Number(reveal.index) % payload.cols) + 1) +
+                          '열'
+                        : Number(reveal.index) + 1 + '번째 칸'
+                  : 'sequence' in reveal && Array.isArray(reveal.sequence)
+                    ? reveal.sequence.map((n) => n + 1).join(' → ') + '번 칸'
+                    : Object.values(reveal)[0]);
 
     return (
         <main
@@ -440,19 +443,40 @@ export function Lobby() {
                                 ))}
                             </div>
                             <div className='wardrobe'>
-                                <small>
-                                    내 가면 ·{' '}
-                                    {
-                                        [
-                                            '여우',
-                                            '산토끼',
-                                            '산양',
-                                            '올빼미',
-                                            '사슴',
-                                            '자칼',
-                                        ][me?.seat ?? 0]
-                                    }
-                                </small>
+                                <label>
+                                    내 가면{' '}
+                                    <select
+                                        aria-label='내 가면'
+                                        value={me?.mask ?? me?.seat ?? 0}
+                                        onChange={(e) =>
+                                            action('room:profile', {
+                                                mask: Number(e.target.value),
+                                            })
+                                        }
+                                    >
+                                        {masks.map((name, i) => {
+                                            const owner = room.players.find(
+                                                (p) =>
+                                                    p.id !== me?.id &&
+                                                    (p.mask ?? p.seat) === i,
+                                            );
+                                            return (
+                                                <option
+                                                    key={name}
+                                                    value={i}
+                                                    disabled={!!owner}
+                                                >
+                                                    {name}
+                                                    {owner
+                                                        ? ' · ' +
+                                                          owner.nickname +
+                                                          ' 사용 중'
+                                                        : ''}
+                                                </option>
+                                            );
+                                        })}
+                                    </select>
+                                </label>
                                 {!me?.isHost && (
                                     <button
                                         aria-pressed={!!me?.ready}
@@ -557,7 +581,10 @@ export function Lobby() {
                                 />
                             )}
                             {!room.question && room.you.curseActive && (
-                                <p>저주가 풀릴 때까지 잠시 관전하세요.</p>
+                                <p>
+                                    저주 유지 중 · 문제를 풀 수 있지만 승부에는
+                                    반영되지 않아요.
+                                </p>
                             )}
                             {room.question && (
                                 <Puzzle
@@ -646,6 +673,18 @@ export function Lobby() {
                                             </b>
                                         )}
                                     </div>
+                                    {reveal && 'lines' in reveal && (
+                                        <FenceBoard
+                                            clues={[]}
+                                            marks={Array.from(
+                                                { length: 60 },
+                                                (_, i) =>
+                                                    reveal.lines.includes(i)
+                                                        ? 1
+                                                        : 0,
+                                            )}
+                                        />
+                                    )}
                                     {room.watchResults.length > 0 && (
                                         <ol
                                             className='watch-results'
