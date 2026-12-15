@@ -9,6 +9,8 @@ const disguises = [
     ['#c2b7a3', '#352322', 0.14, 0.22, 0.4],
     ['#352538', '#c89971', 0.37, 0.14, 0.42],
     ['#967034', '#241617', 0.27, 0.17, 0.15],
+    ['#191a22', '#ba9255', 0.125, 0.146, 0.64],
+    ['#a4adb3', '#263445', 0.26, 0.127, 0.31],
 ] as const;
 export function Visitor({
     attentive,
@@ -242,6 +244,27 @@ export function Visitor({
                 <octahedronGeometry />
                 <meshStandardMaterial color={owl ? '#d29d45' : '#17121a'} />
             </mesh>
+            {seat === 6 && (
+                <mesh
+                    position={[0, 0.12, 0.285]}
+                    rotation={[0, 0, Math.PI / 4]}
+                >
+                    <boxGeometry args={[0.072, 0.072, 0.018]} />
+                    <meshStandardMaterial color={edge} metalness={0.6} />
+                </mesh>
+            )}
+            {seat === 7 &&
+                [-1, 1].map((d) => (
+                    <mesh
+                        key={d}
+                        position={[d * 0.174, -0.155, 0.19]}
+                        scale={[0.075, 0.192, 0.066]}
+                        rotation={[0, 0, d * 0.34]}
+                    >
+                        <octahedronGeometry />
+                        <meshStandardMaterial color={color} />
+                    </mesh>
+                ))}
             {seat === 0 &&
                 [-1, 1].map((d) => (
                     <group key={d}>
