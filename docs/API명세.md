@@ -195,7 +195,7 @@ ack
 ```ts
 Ack<
   | { result: 'correct' }
-  | { result: 'wrong'; lockedUntil: number; feedback?: AnswerFeedback }
+  | { result: 'wrong'; lockedUntil: number | null; feedback?: AnswerFeedback }
 >
 ```
 ```json
@@ -208,7 +208,7 @@ Ack<
 4. 형식 검사 → 형식 오류는 `INVALID_ANSWER` (잠금 없음)
 5. 채점
    - 정답: 문제 종료. 산 사람이면 `aiming`, 영혼이면 `cursing`.
-   - 오답: `lockedUntil = now + 5000`. kordle은 `feedback` 포함.
+   - 오답: `lockedUntil = now + 5000`. kordle은 예외로 `lockedUntil: null`과 `feedback`을 반환하며 바로 다시 입력할 수 있다.
 - Node는 한 번에 이벤트 하나씩 처리하므로 먼저 처리된 정답이 승자. 두 번째 정답은 `QUESTION_CLOSED`.
 
 #### `aim:move`
@@ -385,9 +385,12 @@ interface TypingAnswer  { text: string }
 | 형식 오류 | 빈 문자열, 200자 초과 |
 
 ### 5.2 꼬들 `kordle`
+
+제한 시간은 150초다. 자모가 6개인 두세 글자 단어를 최대 6회 추측한다.
+
 ```ts
 interface KordlePayload { jamoCount: number; maxAttempts: 6 }
-interface KordleAnswer  { word: string }   // 완성형 한글 2음절
+interface KordleAnswer  { word: string }   // 완성형 한글 2~3음절, 자모 6개
 type KordleMark = 'correct' | 'present' | 'absent';
 interface KordleFeedback {
   guess: string;
@@ -404,7 +407,7 @@ interface KordleProgress { attempts: KordleFeedback[]; attemptsLeft: number }
 | feedback | `{ "guess": "사람", "jamo": ["ㅅ","ㅏ","ㄹ","ㅏ","ㅁ"], "marks": ["correct","correct","absent","present","absent"], "attemptsLeft": 5 }` |
 | reveal | `{ "word": "사과" }` |
 | 판정 | 자모 배열 완전 일치 |
-| 형식 오류 (잠금 없음) | 2음절 완성형 한글 아님, 자모 수가 `jamoCount`와 다름 |
+| 형식 오류 (잠금 없음) | 완성형 한글 두 음절이 아니거나 자모 수가 다르거나 이미 제출한 단어인 경우. 기회 차감 없음 |
 | 시도 소진 | `attemptsLeft`가 0이면 `canAnswer: false`, 이후 제출은 `ATTEMPTS_EXHAUSTED` |
 
 자모 분해 규칙: 초성·중성·종성으로 나눈 뒤 겹모음과 겹받침을 기본 자모로 나눈다.
@@ -417,18 +420,16 @@ interface KordleProgress { attempts: KordleFeedback[]; attemptsLeft: number }
 2. 나머지 자리 중 남은 개수가 있는 자모 → `present`, 개수 1 차감
 3. 그 외 → `absent`
 
-### 5.3 암산 `math`
+### 5.3 세 장의 계약 `math`
+
 ```ts
-interface MathPayload { expression: string }   // 표시용. × ÷ − 기호 사용
-interface MathAnswer  { value: number }        // 정수
+interface MathPayload { cards: number[]; target: number }
+interface MathAnswer { chosen: number[] }
 ```
-| 구분 | 예시 |
-|---|---|
-| payload | `{ "expression": "37 + 8 × 6 − 24 ÷ 3" }` |
-| answer | `{ "value": 77 }` |
-| reveal | `{ "value": 77 }` |
-| 판정 | 정수 완전 일치 |
-| 형식 오류 | 정수가 아님 |
+
+- 1~24 중 서로 다른 숫자 9장을 제공한다. 목표는 그중 세 장의 합이다.
+- chosen에는 카드의 숫자를 담는다. 중복, 없는 숫자, 세 장이 아닌 경우는 형식 오류다.
+- 목표를 만족하는 모든 조합을 정답으로 인정한다. 결과에는 가능한 조합 한 가지가 공개된다.
 
 ### 5.4 반응속도 `reaction`
 ```ts
