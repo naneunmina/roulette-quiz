@@ -4,8 +4,10 @@ export const reverseNames = {
 };
 export type Reverse = keyof typeof reverseNames;
 export const reverseTypes = Object.keys(reverseNames) as Reverse[];
-export function reversed(t: unknown): t is Reverse {
-    return reverseTypes.includes(t as Reverse);
+export const reverseRounds = [...reverseTypes, 'ladder'] as const;
+export type ReverseRound = (typeof reverseRounds)[number];
+export function reversed(t: unknown): t is ReverseRound {
+    return t === 'ladder' || reverseTypes.includes(t as Reverse);
 }
 export type Trial =
     | { trial: 'arrows'; keys: number[] }
@@ -100,7 +102,7 @@ export function correctLayout(board: Trial, input: TrialInput) {
             return false;
         }
         const seen = new Set<number>();
-        return board.ends.every(([a, b], k) => {
+        const connected = board.ends.every(([a, b], k) => {
             const p = input.paths[k];
             return (
                 Array.isArray(p) &&
@@ -125,6 +127,7 @@ export function correctLayout(board: Trial, input: TrialInput) {
                 })
             );
         });
+        return connected && seen.size === 36;
     }
     if (
         !('layout' in input) ||

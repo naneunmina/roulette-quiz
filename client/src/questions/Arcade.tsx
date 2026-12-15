@@ -165,26 +165,27 @@ function Ladder({
                             strokeDashoffset={1 - progress}
                             style={{
                                 stroke:
-                                    i === lane
-                                        ? '#ffcf72'
-                                        : path.at(-1) === prize &&
-                                            progress === 1
-                                          ? '#96dab3'
+                                    path.at(-1) === prize && progress === 1
+                                        ? '#ff705c'
+                                        : i === lane
+                                          ? '#ffcf72'
                                           : '#998578',
                                 strokeWidth: i === lane ? 5 : 3,
                             }}
                         />
                     );
                 })}
-                <text x={x(prize)} y='309' fill='#ffcf72'>
-                    당첨
+                <text x={x(prize)} y='309' fill='#ff705c'>
+                    패배
                 </text>
             </svg>
             <p>
                 무작위 추첨 ·{' '}
-                {lane !== undefined && lane >= 0
-                    ? '금색 선이 내 경로예요.'
-                    : '당첨 경로를 확인하세요.'}
+                {progress === 1
+                    ? '붉은 선이 패배 경로예요.'
+                    : lane !== undefined && lane >= 0
+                      ? '금색 선이 내 경로예요.'
+                      : '패배 경로를 확인하세요.'}
             </p>
         </div>
     );
@@ -412,16 +413,18 @@ function Blocks({ heights, play }: { heights: number[]; play: Play }) {
         x: id % 5,
         y: Math.floor(id / 5),
     }));
-    function perspective(back: boolean) {
+    function perspective(side: 'left' | 'right') {
+        // The bottom of the top view is the front. Turn the left view a quarter turn.
+        const left = side === 'left';
         const stacks = cells
             .map(({ h, id, x, y }) => ({
                 h,
                 id,
-                x: back ? 4 - x : x,
-                y: back ? 4 - y : y,
+                x: left ? y : x,
+                y: left ? 4 - x : y,
             }))
             .sort((a, b) => a.x + a.y - b.x - b.y);
-        const label = back ? '뒤에서' : '앞에서';
+        const label = left ? '왼쪽에서' : '오른쪽에서';
         return (
             <figure>
                 <figcaption>{label}</figcaption>
@@ -489,7 +492,7 @@ function Blocks({ heights, play }: { heights: number[]; play: Play }) {
                 className='block-views'
                 onPointerLeave={() => highlight(undefined)}
             >
-                {perspective(false)}
+                {perspective('left')}
                 <figure>
                     <figcaption>위에서</figcaption>
                     <svg viewBox='0 0 250 250' aria-label='위에서 본 블록 배치'>
@@ -514,7 +517,7 @@ function Blocks({ heights, play }: { heights: number[]; play: Play }) {
                         ))}
                     </svg>
                 </figure>
-                {perspective(true)}
+                {perspective('right')}
             </div>
             <div>
                 <p>

@@ -1,12 +1,12 @@
 import {
     reversed,
-    reverseTypes,
+    reverseRounds,
     dial,
     safeHit,
     safeTotal,
     type SafeHit,
     correctLayout,
-    type Reverse,
+    type ReverseRound,
 } from '../shared/trials.js';
 import { ReverseGame } from './questions/reverse.js';
 import {
@@ -69,7 +69,7 @@ export class Game {
     players: Player[] = [];
     scoreMode = false;
     reverse?: ReverseGame;
-    reversePool: Reverse[] = [];
+    reversePool: ReverseRound[] = [];
     stages = new Map<Player, number>();
     readonly reverseChance = 10;
     reverseRoll() {
@@ -151,9 +151,12 @@ export class Game {
             return;
         }
         const loser = game.finish();
-        this.current.answer = { text: game.names[loser] + ' 패배' };
+        this.finishReverse(loser, game.names[loser]);
+    }
+    private finishReverse(loser: number, name: string) {
+        this.current!.answer = { text: name + ' 패배' };
         if (this.scoreMode) {
-            this.close();
+            this.close(this.entrants[loser]);
             return;
         }
         this.outcome = { kind: 'scored' };
@@ -182,12 +185,11 @@ export class Game {
             }))
             .sort((a, b) => b.total - a.total);
     }
-    scoreRound(winner?: Player) {
+    scoreRound(reverseLoser?: Player) {
         const q = this.current!.q;
-        if (this.reverse) {
-            const game = this.reverse;
-            for (const [i, p] of this.entrants.entries()) {
-                const points = i === game.loser ? 0 : 100;
+        if (reversed(q.type)) {
+            for (const p of this.entrants) {
+                const points = p === reverseLoser ? 0 : 100;
                 this.points.set(p, points);
                 this.totals.set(p, (this.totals.get(p) ?? 0) + points);
             }
@@ -227,10 +229,6 @@ export class Game {
                         choice === undefined ||
                         this.choices.get(p) !== choice
                     ) {
-                        return [];
-                    }
-                } else if (isArcade(board) && board.kind === 'ladder') {
-                    if (p !== winner) {
                         return [];
                     }
                 } else if (isArcade(board) && board.kind !== 'blocks') {
@@ -297,16 +295,7 @@ export class Game {
             const lane = board.lanes.findIndex(
                 (_, i) => ladderPath(i, board.rungs).at(-1) === board.prize,
             );
-            const winner =
-                this.scoreMode || this.survival
-                    ? this.entrants[lane]
-                    : lane === this.practiceLane
-                      ? this.entrants[0]
-                      : undefined;
-            this.current.answer = { text: board.lanes[lane] + ' 당첨' };
-            this.close(
-                winner && this.players.includes(winner) ? winner : undefined,
-            );
+            this.finishReverse(lane, board.lanes[lane]);
             return;
         }
         const top = [...this.arcade]
@@ -787,7 +776,7 @@ export class Game {
             (p) => p.info.connected && this.eligible(p),
         ).length;
         return types.filter((type) => {
-            if (type === 'minority' || type === 'ladder') {
+            if (type === 'minority') {
                 return !duel && voters >= 3;
             }
             return !duel || (type !== 'kordle' && type !== 'fence');
@@ -813,9 +802,7 @@ export class Game {
                 this.finish();
                 return;
             }
-            const allowed: QuestionType[] = this.allowedQuestions().filter(
-                (t) => !this.lotteryDrawn || t !== 'ladder',
-            );
+            const allowed: QuestionType[] = this.allowedQuestions();
             this.remaining = this.remaining.filter((t) => allowed.includes(t));
             if (!this.remaining.length) {
                 this.remaining = allowed;
@@ -826,8 +813,7 @@ export class Game {
                 return;
             }
             const eligibleType = (type: QuestionType) =>
-                (!this.lotteryDrawn || type !== 'ladder') &&
-                (this.players.length >= 3 || type !== 'minority');
+                this.players.length >= 3 || type !== 'minority';
             this.remaining = this.remaining.filter(eligibleType);
             if (!this.remaining.length) {
                 this.remaining = types.filter(eligibleType);
@@ -870,7 +856,9 @@ export class Game {
         }
         if (special) {
             if (!this.reversePool.length) {
-                this.reversePool = [...reverseTypes];
+                this.reversePool = reverseRounds.filter(
+                    (t) => t !== 'ladder' || !this.lotteryDrawn,
+                );
             }
             this.upcoming = this.reversePool.splice(
                 randomInt(this.reversePool.length),
@@ -915,12 +903,11 @@ export class Game {
                 (p) =>
                     this.eligible(p) &&
                     (!reversed(type) ||
-                        (p.info.status === 'alive' && p.info.connected)) &&
-                    (this.scoreMode || type !== 'ladder' || p.info.connected),
+                        (p.info.status === 'alive' && p.info.connected)),
             );
             if (
-                type === 'ladder' &&
-                this.survival &&
+                reversed(type) &&
+                (this.survival || this.scoreMode) &&
                 this.entrants.length < 3
             ) {
                 this.next();
@@ -944,14 +931,7 @@ export class Game {
                     this.measureLag(player);
                 }
             }
-            if (reversed(type)) {
-                if (
-                    (this.survival || this.scoreMode) &&
-                    this.entrants.length < 3
-                ) {
-                    this.next();
-                    return;
-                }
+            if (reversed(type) && type !== 'ladder') {
                 const names = this.entrants.map((p) => p.info.nickname);
                 if (names.length === 1) {
                     names.push('손님 A', '손님 B');
@@ -1813,7 +1793,7 @@ export function connect(io: Server) {
                     g.reverse = undefined;
                     g.remaining =
                         event === 'practice:start'
-                            ? [...types, ...reverseTypes]
+                            ? [...types, ...reverseRounds]
                             : [...types];
                     if (
                         event === 'practice:start' &&

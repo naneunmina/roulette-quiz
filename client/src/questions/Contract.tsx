@@ -87,7 +87,7 @@ export function Contract({
                     </div>
                     <p aria-live='polite'>
                         {chosen.length === 3 && !gap
-                            ? '계약 성립'
+                            ? '목표 합 일치'
                             : '현재 합 ' +
                               total +
                               ' · ' +
@@ -99,7 +99,7 @@ export function Contract({
                         disabled={chosen.length !== 3 || gap !== 0}
                         onClick={confirm}
                     >
-                        계약 확정 ↵
+                        제출 ↵
                     </button>
                 </div>
             </div>
