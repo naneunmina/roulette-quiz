@@ -1,0 +1,936 @@
+import { product } from '../shared/stopwatch.js';
+import { questionNames } from '../shared/protocol.js';
+import { randomUUID, randomInt } from 'node:crypto';
+import type { Server, Socket } from 'socket.io';
+import type {
+    PlayerPublic,
+    Match,
+    KordleFeedback,
+    QuestionType,
+    ErrorCode,
+} from '../shared/protocol.js';
+import { createQuestion, grade, marks, split } from './questions/index.js';
+
+type Player = {
+    info: PlayerPublic;
+    token: string;
+    socket?: Socket;
+    expiry?: NodeJS.Timeout;
+    locked: number;
+    history: KordleFeedback[];
+};
+type Reply = (data: unknown) => void;
+const fail = (ack: Reply, code: ErrorCode, message: string) =>
+    ack({ ok: false, error: { code, message } });
+const types = Object.keys(questionNames) as QuestionType[];
+export function resolveChoices(values: number[], minority: boolean) {
+    const count = (n: number) => values.filter((v) => v === n).length;
+    if (minority) {
+        const a = count(1),
+            b = count(2);
+        return !a || !b || a === b ? undefined : a < b ? 1 : 2;
+    }
+    return values.filter((n) => count(n) === 1).sort((a, b) => a - b)[0];
+}
+export const games = new Map<string, Game>();
+export class Game {
+    players: Player[] = [];
+    watch = new Map<Player, { times: number[]; since: number }>();
+    finishOrder: Player[] = [];
+    finishWatch() {
+        let best: number | null = null;
+        let winner: Player | undefined;
+        for (const p of this.finishOrder) {
+            const score = product(this.watch.get(p)?.times ?? []);
+            if (score !== null && (best === null || score > best)) {
+                best = score;
+                winner = p;
+            }
+        }
+        if (this.current) {
+            this.current.answer = { best };
+        }
+        this.close(winner);
+    }
+    choices = new Map<Player, number>();
+    finishChoices() {
+        const q = this.current?.q;
+        if (!q || !('range' in q.payload)) {
+            return;
+        }
+        const values = [...this.choices.values()];
+        if (!this.survival && values.length) {
+            for (let i = 0; i < 3; i++) {
+                values.push(randomInt(1, q.payload.range + 1));
+            }
+        }
+        const result = resolveChoices(values, q.type === 'minority');
+        this.current!.answer = {
+            text: values.length
+                ? values.sort((a, b) => a - b).join(' · ') +
+                  (result === undefined
+                      ? ' (승자 없음)'
+                      : ' · 승리한 값 ' + result)
+                : '제출 없음',
+        };
+        this.close([...this.choices].find(([, n]) => n === result)?.[0]);
+    }
+    allChosen() {
+        return (
+            this.phase === 'question' &&
+            this.current &&
+            'range' in this.current.q.payload &&
+            this.players.every((p) => !this.eligible(p) || this.choices.has(p))
+        );
+    }
+    duel = false;
+    eligible(p: Player) {
+        return !this.curses.has(p) && (!this.duel || p.info.status === 'alive');
+    }
+    exhausted() {
+        return (
+            this.phase === 'question' &&
+            this.current?.q.type === 'kordle' &&
+            this.players.every(
+                (p) => !this.eligible(p) || p.history.length >= 6,
+            )
+        );
+    }
+    allStopped() {
+        return (
+            this.phase === 'question' &&
+            this.current?.q.type === 'stopwatch' &&
+            this.players.every(
+                (p) =>
+                    !this.eligible(p) || this.watch.get(p)?.times.length === 2,
+            )
+        );
+    }
+
+    survival = false;
+    skipped = false;
+    curser?: Player;
+    curses = new Map<Player, Player>();
+    selectionSeat: number | null = null;
+    fallenSeat: number | null = null;
+    chancesLeft = 6;
+    spared: string | null = null;
+    eliminated: string | null = null;
+    curseTriggered = false;
+    upcoming: QuestionType | null = null;
+    get living() {
+        return this.players.filter((x) => x.info.status === 'alive');
+    }
+    clearPlayer(p: Player) {
+        this.curses.delete(p);
+        for (const [source, target] of this.curses) {
+            if (target === p) {
+                this.curses.delete(source);
+            }
+        }
+    }
+    phase: Match['phase'] = 'lobby';
+    current?: ReturnType<typeof createQuestion>;
+    outcome: Match['lastOutcome'] = null;
+    remaining: QuestionType[] = [];
+    round = 0;
+    end: number | null = null;
+    timer?: NodeJS.Timeout;
+    signal?: NodeJS.Timeout;
+    constructor(
+        public code: string,
+        private readonly draw: (limit: number) => number = randomInt,
+    ) {
+        this.timer = setTimeout(() => this.destroy(), 300000).unref();
+    }
+    destroy() {
+        clearTimeout(this.timer);
+        clearTimeout(this.signal);
+        games.delete(this.code);
+    }
+    view(p: Player): Match {
+        const active = this.phase === 'question';
+        const q = this.current?.q;
+        const now = Date.now();
+        let question = active && q ? q : null;
+        const answer = this.current?.answer;
+        if (
+            question &&
+            answer &&
+            'sequence' in answer &&
+            Array.isArray(answer.sequence) &&
+            p.locked > now
+        ) {
+            question = {
+                ...question,
+                payload: {
+                    preview: [...answer.sequence],
+                    hideAt: p.locked - 1500,
+                },
+            };
+        }
+        const leaders =
+            this.survival && this.phase === 'gameover'
+                ? this.living.map((x) => x.info.id)
+                : [];
+        return {
+            phase: this.phase,
+            survival: this.survival,
+            duel: this.duel,
+            watchResults:
+                this.phase === 'result' && q?.type === 'stopwatch'
+                    ? this.finishOrder
+                          .filter(
+                              (player) =>
+                                  this.watch.get(player)?.times.length === 2,
+                          )
+                          .map((player) => {
+                              const times = this.watch.get(player)!.times;
+                              return {
+                                  name:
+                                      player.info.status === 'soul' &&
+                                      player.info.seat !== this.fallenSeat
+                                          ? '영혼'
+                                          : player.info.nickname,
+                                  digits: times.map((n) => n % 10),
+                                  score: product(times)!,
+                              };
+                          })
+                          .sort((a, b) => b.score - a.score)
+                    : [],
+            canCurse: this.phase === 'cursing' && this.curser === p,
+            selectionSeat:
+                this.phase === 'verdict' &&
+                this.living.some((x) => x.info.seat === this.selectionSeat)
+                    ? this.selectionSeat
+                    : null,
+            fallenSeat: this.fallenSeat,
+            chancesLeft: this.chancesLeft,
+            spared: this.spared,
+            eliminated: this.eliminated,
+            curseTriggered: this.curseTriggered,
+            upcoming: this.phase === 'intro' ? this.upcoming : null,
+            roomCode: this.code,
+            phaseEndsAt: this.end,
+            serverNow: now,
+            round: this.round,
+            players: this.players.map((x) => x.info),
+            gun: { chambersTotal: 6, chambersLeft: 6 },
+            question,
+            skipped: this.skipped,
+            shooterId: null,
+            aimTargetId: null,
+            lastOutcome: this.outcome,
+            winnerId: leaders.length === 1 ? leaders[0] : null,
+            leaders,
+            reveal: active ? null : (this.current?.answer ?? null),
+            you: {
+                watch:
+                    q?.type === 'stopwatch'
+                        ? (this.watch.get(p) ?? {
+                              times: [],
+                              since: q.startedAt,
+                          })
+                        : undefined,
+                choice: this.choices.get(p),
+                playerId: p.info.id,
+                status: p.info.status,
+                curseActive: this.curses.has(p),
+                lockedUntil: p.locked > now ? p.locked : null,
+                canAnswer:
+                    active &&
+                    this.eligible(p) &&
+                    !this.choices.has(p) &&
+                    this.watch.get(p)?.times.length !== 2 &&
+                    now < (this.end ?? 0) &&
+                    p.locked <= now &&
+                    p.history.length < 6,
+                kordle:
+                    q?.type === 'kordle'
+                        ? {
+                              attempts: p.history,
+                              attemptsLeft: 6 - p.history.length,
+                          }
+                        : undefined,
+            },
+        };
+    }
+    sync() {
+        for (const p of this.players) {
+            p.socket?.emit('state:update', this.view(p));
+        }
+    }
+    broadcast(event: string, data: unknown) {
+        for (const p of this.players) {
+            p.socket?.emit(event, data);
+        }
+    }
+    remove(p: Player) {
+        clearTimeout(p.expiry);
+        this.clearPlayer(p);
+        this.choices.delete(p);
+        this.watch.delete(p);
+        this.players = this.players.filter((x) => x !== p);
+        if (!this.players.length) {
+            this.destroy();
+            return;
+        }
+        if (p.info.isHost) {
+            (
+                this.players.find((x) => x.socket) ?? this.players[0]
+            ).info.isHost = true;
+        }
+        if (
+            this.phase !== 'lobby' &&
+            this.phase !== 'gameover' &&
+            (this.survival
+                ? this.living.length <= 1
+                : this.players.length === 1)
+        ) {
+            this.finish();
+            return;
+        }
+        if (
+            this.phase === 'verdict' &&
+            this.outcome?.kind === 'living' &&
+            this.outcome.winnerId === p.info.id
+        ) {
+            this.result();
+            return;
+        }
+        if (this.allChosen()) {
+            this.finishChoices();
+            return;
+        }
+        if (this.exhausted()) {
+            this.close();
+            return;
+        }
+        if (this.phase === 'cursing' && this.curser === p) {
+            this.result();
+            return;
+        }
+        if (this.allStopped()) {
+            this.finishWatch();
+            return;
+        }
+        this.sync();
+    }
+    finish() {
+        clearTimeout(this.timer);
+        clearTimeout(this.signal);
+        this.end = null;
+        this.phase = 'gameover';
+        this.sync();
+        this.broadcast('game:over', {
+            winnerId: this.view(this.players[0]).winnerId,
+        });
+    }
+    next() {
+        this.duel = this.survival && this.living.length === 2;
+        if (this.duel) {
+            this.curses.clear();
+            this.remaining = this.remaining.filter(
+                (t) => t !== 'kordle' && t !== 'minority',
+            );
+        }
+        this.skipped = false;
+        this.fallenSeat = null;
+        this.spared = null;
+        this.eliminated = null;
+        this.curseTriggered = false;
+        this.curser = undefined;
+        if (this.survival) {
+            if (this.living.length <= 1) {
+                this.finish();
+                return;
+            }
+            if (!this.remaining.length) {
+                this.remaining = types.filter(
+                    (t) => !this.duel || (t !== 'kordle' && t !== 'minority'),
+                );
+            }
+        }
+
+        if (!this.remaining.length) {
+            this.finish();
+            return;
+        }
+        const few =
+            this.survival &&
+            this.players.filter((p) => this.eligible(p) && p.info.connected)
+                .length < 3;
+        if (few) {
+            this.remaining = this.remaining.filter((t) => t !== 'minority');
+            if (!this.remaining.length) {
+                this.remaining = types.filter(
+                    (t) => t !== 'minority' && (!this.duel || t !== 'kordle'),
+                );
+            }
+        }
+        const available = this.remaining.filter((t) => t !== this.upcoming);
+        this.upcoming = available.length
+            ? available[randomInt(available.length)]
+            : this.remaining[0];
+        this.remaining.splice(this.remaining.indexOf(this.upcoming), 1);
+        for (const p of this.players) {
+            p.info.ready = false;
+        }
+        this.round++;
+        this.phase = 'intro';
+        this.outcome = null;
+        this.choices.clear();
+        this.watch.clear();
+        this.finishOrder = [];
+        this.current = undefined;
+        for (const p of this.players) {
+            p.locked = 0;
+            p.history = [];
+        }
+        const intro = this.duel ? 2000 : 1500;
+        this.end = Date.now() + intro;
+        this.sync();
+        this.timer = setTimeout(() => {
+            const type = this.upcoming!;
+            this.current = createQuestion(type);
+            const { q } = this.current;
+            this.phase = 'question';
+            this.end = q.endsAt;
+            this.sync();
+            if (
+                type === 'shadow' &&
+                'faces' in q.payload &&
+                'index' in this.current.answer
+            ) {
+                const prompt = q.payload;
+                const after = [...prompt.faces];
+                after[this.current.answer.index] = [...'◆★♣♠◉▲✚☾✦●☀☂'].filter(
+                    (f) => !after.includes(f),
+                )[randomInt(4)];
+                this.signal = setTimeout(
+                    () => {
+                        prompt.faces = after.map(() => '');
+                        this.sync();
+                        this.signal = setTimeout(
+                            () => {
+                                prompt.faces = after;
+                                this.sync();
+                            },
+                            Math.max(0, prompt.until - Date.now()),
+                        );
+                    },
+                    Math.max(0, prompt.until - 1300 - Date.now()),
+                );
+            }
+            if ('preview' in q.payload) {
+                const prompt = q.payload;
+                this.signal = setTimeout(
+                    () => {
+                        prompt.preview = [];
+                        this.sync();
+                    },
+                    Math.max(0, prompt.hideAt - Date.now()),
+                );
+            }
+            if (type === 'reaction') {
+                this.signal = setTimeout(
+                    () => {
+                        q.signaled = true;
+                        this.broadcast('question:signal', {
+                            questionId: q.id,
+                            at: Date.now(),
+                        });
+                        this.sync();
+                    },
+                    randomInt(2000, 6001),
+                );
+            }
+            this.timer = setTimeout(
+                () => {
+                    if ('range' in q.payload) {
+                        this.finishChoices();
+                    } else if (type === 'stopwatch') {
+                        this.finishWatch();
+                    } else {
+                        this.close();
+                    }
+                },
+                Math.max(0, q.endsAt - Date.now()),
+            );
+        }, intro);
+    }
+    close(p?: Player) {
+        clearTimeout(this.timer);
+        clearTimeout(this.signal);
+        const soul = p?.info.status === 'soul';
+        this.outcome = !p
+            ? { kind: 'timeout' }
+            : soul
+              ? { kind: 'soul' }
+              : { kind: 'living', winnerId: p.info.id };
+        this.broadcast('question:closed', {
+            questionId: this.current?.q.id,
+            outcome: this.outcome,
+            reveal: this.current?.answer,
+        });
+        if (soul && p) {
+            this.curser = p;
+            this.phase = 'cursing';
+            this.end = Date.now() + 10000;
+            p.socket?.emit('curse:prompt', { endsAt: this.end });
+            this.sync();
+            this.timer = setTimeout(() => this.result(), 10000);
+            return;
+        }
+
+        if (this.survival && p) {
+            this.selectionSeat = null;
+            this.phase = 'verdict';
+            this.end = Date.now() + 10000;
+            this.sync();
+            this.timer = setTimeout(() => this.result(), 10000);
+            return;
+        }
+        this.result();
+    }
+    confirm(
+        p: Player,
+        data: { round: number; targetId: string } | undefined,
+        ack: Reply,
+        preview = false,
+    ) {
+        if (
+            this.phase !== 'verdict' ||
+            this.outcome?.kind !== 'living' ||
+            this.outcome.winnerId !== p.info.id ||
+            data?.round !== this.round ||
+            Date.now() >= (this.end ?? 0)
+        ) {
+            return fail(
+                ack,
+                'INVALID_PHASE',
+                '현재 판정을 확정할 수 없습니다.',
+            );
+        }
+        const living = this.living;
+        const chosen = living.find((x) => x.info.id === data.targetId);
+        if (!chosen) {
+            return fail(ack, 'INVALID_TARGET', '현재 생존자를 선택하세요.');
+        }
+        if (preview) {
+            if (this.selectionSeat !== chosen.info.seat) {
+                this.selectionSeat = chosen.info.seat;
+                this.sync();
+            }
+            return ack({ ok: true });
+        }
+        this.curseTriggered = [...this.curses.values()].includes(p);
+        this.clearPlayer(p);
+        const fallen = this.curseTriggered
+            ? living[randomInt(living.length)]
+            : chosen;
+        if (this.draw(this.chancesLeft) !== 0) {
+            this.chancesLeft--;
+            this.spared = fallen.info.nickname;
+            this.result();
+            return ack({ ok: true });
+        }
+        this.spared = null;
+        this.chancesLeft = 6;
+        fallen.info.status = 'soul';
+        this.clearPlayer(fallen);
+        this.fallenSeat = fallen.info.seat;
+        this.eliminated = fallen.info.nickname;
+        this.result();
+        ack({ ok: true });
+    }
+    result() {
+        clearTimeout(this.timer);
+        this.curser = undefined;
+        this.phase = 'result';
+        const duration = this.current?.q.type === 'stopwatch' ? 4500 : 3000;
+        this.end = Date.now() + duration;
+        this.sync();
+        this.timer = setTimeout(() => this.next(), duration);
+    }
+    submit(p: Player, data: any, ack: Reply) {
+        const now = Date.now();
+        if (
+            this.phase !== 'question' ||
+            !this.current ||
+            data?.questionId !== this.current.q.id ||
+            now >= this.current.q.endsAt
+        ) {
+            return fail(ack, 'QUESTION_CLOSED', '종료된 문제입니다.');
+        }
+        if (this.duel && p.info.status !== 'alive') {
+            return fail(
+                ack,
+                'INVALID_PHASE',
+                '최종 결전은 생존자만 참여합니다.',
+            );
+        }
+        if (this.curses.has(p)) {
+            return fail(
+                ack,
+                'CURSE_PENDING',
+                '저주가 풀리면 다시 참여할 수 있어요.',
+            );
+        }
+        if (p.history.length >= 6) {
+            return fail(ack, 'ATTEMPTS_EXHAUSTED', '기회를 모두 썼어요.');
+        }
+        if (now < p.locked) {
+            return fail(ack, 'LOCKED', '잠시 기다려 주세요.');
+        }
+        const { q, answer } = this.current;
+        if ('range' in q.payload) {
+            const index = data.answer?.index;
+            if (!Number.isInteger(index)) {
+                return fail(ack, 'INVALID_ANSWER', '숫자를 선택하세요.');
+            }
+            const value =
+                q.type === 'timing'
+                    ? Math.floor((now - q.startedAt) / 1000) + 1
+                    : index + 1;
+            if (
+                this.choices.has(p) ||
+                (q.type === 'timing' && index !== 0) ||
+                Object.keys(data.answer).length !== 1 ||
+                index < 0 ||
+                index >= q.payload.range ||
+                value < 1 ||
+                value > q.payload.range
+            ) {
+                return fail(ack, 'INVALID_ANSWER', '선택할 수 없는 값입니다.');
+            }
+            this.choices.set(p, value);
+            ack({ ok: true, result: 'recorded' });
+            if (this.allChosen()) {
+                this.finishChoices();
+            } else {
+                p.socket?.emit('state:update', this.view(p));
+            }
+            return;
+        }
+        if (q.type === 'stopwatch') {
+            const record = this.watch.get(p) ?? {
+                times: [],
+                since: q.startedAt,
+            };
+            if (
+                record.times.length === 2 ||
+                data.answer?.stop !== record.times.length + 1 ||
+                Object.keys(data.answer).length !== 1
+            ) {
+                return fail(
+                    ack,
+                    'INVALID_ANSWER',
+                    '이미 처리된 기록이거나 잘못된 순서입니다.',
+                );
+            }
+            record.times.push(
+                Math.max(0, Math.floor((now - record.since) / 10)),
+            );
+            record.since = now;
+            this.watch.set(p, record);
+            if (record.times.length === 2) {
+                this.finishOrder.push(p);
+            }
+            ack({ ok: true, result: 'recorded' });
+            if (this.allStopped()) {
+                this.finishWatch();
+            } else {
+                p.socket?.emit('state:update', this.view(p));
+            }
+            return;
+        }
+
+        if (
+            q.type === 'kordle' &&
+            p.history.some((row) => row.guess === data.answer?.word)
+        ) {
+            return fail(ack, 'INVALID_ANSWER', '이미 시도한 단어입니다.');
+        }
+        const correct = grade(q, answer, data.answer);
+        if (correct === undefined) {
+            return fail(ack, 'INVALID_ANSWER', '답의 형식을 확인하세요.');
+        }
+        if (correct) {
+            this.close(p);
+            return ack({ ok: true, result: 'correct' });
+        }
+        if ('word' in answer) {
+            const guess = data.answer.word,
+                jamo = split(guess);
+            const feedback = {
+                guess,
+                jamo,
+                marks: marks(answer.word, jamo),
+                attemptsLeft: 5 - p.history.length,
+            };
+            p.history.push(feedback);
+            ack({ ok: true, result: 'wrong', lockedUntil: null, feedback });
+            if (this.exhausted()) {
+                this.close();
+            } else {
+                p.socket?.emit('state:update', this.view(p));
+            }
+            return;
+        }
+        p.locked = now + 5000;
+        ack({ ok: true, result: 'wrong', lockedUntil: p.locked });
+        this.sync();
+        setTimeout(() => {
+            if (this.phase === 'question' && this.current?.q === q) {
+                this.sync();
+            }
+        }, 5001).unref();
+    }
+}
+export function connect(io: Server) {
+    io.on('connection', (socket) => {
+        let game: Game | undefined, member: Player | undefined;
+        function handle(
+            event: string,
+            run: (g: Game, p: Player, data: any, ack: Reply) => void,
+        ) {
+            socket.on(event, (data, ack) => {
+                if (typeof ack !== 'function') {
+                    return;
+                }
+                if (!game || !member || member.socket !== socket) {
+                    return fail(ack, 'NOT_IN_ROOM', '먼저 방에 참가하세요.');
+                }
+                run(game, member, data, ack);
+            });
+        }
+        socket.on('room:join', (data, ack) => {
+            if (typeof ack !== 'function') {
+                return;
+            }
+            const g = games.get(data?.roomCode);
+            if (!g) {
+                return fail(
+                    ack,
+                    'ROOM_NOT_FOUND',
+                    '존재하지 않거나 만료된 방입니다.',
+                );
+            }
+            if (member && game !== g) {
+                return fail(ack, 'INVALID_PHASE', '현재 방에서 먼저 나가세요.');
+            }
+            let p = member ?? g.players.find((x) => x.token === data.token);
+            if (!p) {
+                if (g.phase !== 'lobby') {
+                    return fail(
+                        ack,
+                        'GAME_IN_PROGRESS',
+                        '이미 시작한 방입니다.',
+                    );
+                }
+                if (g.players.length >= 6) {
+                    return fail(ack, 'ROOM_FULL', '방이 가득 찼어요.');
+                }
+                const nickname =
+                    typeof data.nickname === 'string'
+                        ? data.nickname.trim()
+                        : '';
+                if (!nickname || [...nickname].length > 10) {
+                    return fail(
+                        ack,
+                        'INVALID_NICKNAME',
+                        '닉네임은 1~10자로 입력하세요.',
+                    );
+                }
+                // Fill the opposite seat first, without moving existing guests.
+                const first = g.players[0]?.info.seat ?? 0;
+                const seat = [0, 3, 1, 4, 2, 5]
+                    .map((n) => (n + first) % 6)
+                    .find((n) => !g.players.some((x) => x.info.seat === n))!;
+                p = {
+                    token: randomUUID(),
+                    info: {
+                        nickname,
+                        id: randomUUID(),
+                        status: 'alive',
+                        connected: true,
+                        isHost: !g.players.length,
+                        seat,
+                    },
+                    locked: 0,
+                    history: [],
+                };
+                clearTimeout(g.timer);
+                g.players.push(p);
+                g.players.sort((a, b) => a.info.seat - b.info.seat);
+            }
+            clearTimeout(p.expiry);
+            const previous = p.socket;
+            game = g;
+            member = p;
+            p.socket = socket;
+            p.info.connected = true;
+            if (previous && previous !== socket) {
+                previous.emit('session:replaced', {});
+                previous.disconnect(true);
+            }
+            ack({
+                ok: true,
+                playerId: p.info.id,
+                token: p.token,
+                state: g.view(p),
+            });
+            g.sync();
+        });
+        socket.on('disconnect', () => {
+            const g = game,
+                p = member;
+            if (!g || !p || p.socket !== socket) {
+                return;
+            }
+            p.socket = undefined;
+            p.info.connected = false;
+            g.sync();
+            p.expiry = setTimeout(() => g.remove(p), 60000).unref();
+        });
+        handle('room:profile', (g, p, data, ack) => {
+            if (g.phase !== 'lobby') {
+                return fail(
+                    ack,
+                    'INVALID_PHASE',
+                    '대기실에서만 변경할 수 있어요.',
+                );
+            }
+            if (typeof data?.ready === 'boolean') {
+                p.info.ready = data.ready;
+            } else {
+                return fail(ack, 'INVALID_ANSWER', '설정을 확인하세요.');
+            }
+            g.sync();
+            ack({ ok: true });
+        });
+        handle('room:leave', (g, p, _, ack) => {
+            member = undefined;
+            game = undefined;
+            g.remove(p);
+            ack({ ok: true });
+        });
+        handle('verdict:preview', (g, p, data, ack) =>
+            g.confirm(p, data, ack, true),
+        );
+        handle('verdict:confirm', (g, p, data, ack) => g.confirm(p, data, ack));
+        handle('curse:cast', (g, p, data, ack) => {
+            if (
+                g.phase !== 'cursing' ||
+                g.curser !== p ||
+                Date.now() >= (g.end ?? 0)
+            ) {
+                return fail(ack, 'NOT_CURSER', '저주를 선택할 수 없어요.');
+            }
+            const target = g.living.find((x) => x.info.id === data?.targetId);
+            if (!target) {
+                return fail(ack, 'INVALID_TARGET', '생존자를 선택하세요.');
+            }
+            g.curses.set(p, target);
+            g.result();
+            ack({ ok: true });
+        });
+        handle('practice:skip', (g, p, d, ack) => {
+            if (
+                g.survival ||
+                !p.info.isHost ||
+                g.phase !== 'question' ||
+                d?.questionId !== g.current?.q.id
+            ) {
+                return fail(
+                    ack,
+                    'INVALID_PHASE',
+                    '연습 문제에서만 가능합니다.',
+                );
+            }
+            g.skipped = true;
+            g.close();
+            ack({ ok: true });
+        });
+        for (const event of [
+            'survival:start',
+            'game:start',
+            'practice:start',
+            'game:restart',
+        ]) {
+            handle(event, (g, p, data, ack) => {
+                if (!p.info.isHost) {
+                    return fail(ack, 'NOT_HOST', '방장만 가능합니다.');
+                }
+                const restart = event === 'game:restart';
+                if (g.phase !== (restart ? 'gameover' : 'lobby')) {
+                    return fail(
+                        ack,
+                        'INVALID_PHASE',
+                        '현재 단계에서는 불가능합니다.',
+                    );
+                }
+                if (restart) {
+                    for (const x of g.players) {
+                        if (!x.socket) {
+                            clearTimeout(x.expiry);
+                        }
+                    }
+                    g.players = g.players.filter((x) => x.socket);
+                    for (const x of g.players) {
+                        x.info.ready = false;
+                        x.info.status = 'alive';
+                        x.history = [];
+                        x.locked = 0;
+                    }
+                    g.choices.clear();
+                    g.duel = false;
+                    g.survival = false;
+                    g.curses.clear();
+                    g.curser = undefined;
+                    g.fallenSeat = null;
+                    g.chancesLeft = 6;
+                    g.spared = null;
+                    g.eliminated = null;
+                    g.curseTriggered = false;
+                    g.upcoming = null;
+                    g.skipped = false;
+                    g.phase = 'lobby';
+                    g.watch.clear();
+                    g.finishOrder = [];
+                    g.current = undefined;
+                    g.round = 0;
+                    g.outcome = null;
+                    g.sync();
+                } else {
+                    if (
+                        (event === 'practice:start'
+                            ? g.players.length !== 1
+                            : g.players.length < 2) ||
+                        g.players.some((x) => !x.socket)
+                    ) {
+                        return fail(
+                            ack,
+                            'NOT_ENOUGH_PLAYERS',
+                            '참가 인원과 연결을 확인하세요.',
+                        );
+                    }
+                    g.survival = event !== 'practice:start';
+                    g.remaining = types.filter(
+                        (t) =>
+                            t !== 'minority' ||
+                            !g.survival ||
+                            g.players.length > 2,
+                    );
+                    if (!g.survival && types.includes(data?.first)) {
+                        g.remaining = [data.first];
+                    }
+                    g.next();
+                }
+                ack({ ok: true });
+            });
+        }
+        handle('answer:submit', (g, p, d, ack) => g.submit(p, d, ack));
+    });
+}
