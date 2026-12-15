@@ -105,7 +105,8 @@ export interface QuestionPublic {
 export interface YouView {
     arcade?: import('./arcade.js').ArcadeView;
     lane?: number;
-    rivals?: number[];
+    rivals?: { name: string; score: number; done: boolean; attempts: number }[];
+    solved?: boolean;
     practiceSolved?: boolean;
     choice?: number;
     watch?: { times: number[]; since: number };
@@ -135,6 +136,7 @@ export interface RoomView {
 }
 
 export type RoundOutcome =
+    | { kind: 'scored' }
     | { kind: 'living'; winnerId: string }
     | { kind: 'soul' } // 어떤 영혼인지 비공개
     | { kind: 'timeout' };
@@ -223,6 +225,7 @@ export const events = [
     'room:join',
     'room:leave',
     'room:profile',
+    'room:mode',
     'game:start',
     'game:restart',
     'answer:submit',
@@ -244,6 +247,10 @@ export const events = [
 ] as const;
 
 export interface Match extends RoomView {
+    scoreMode: boolean;
+    roundCount: number;
+    standings: { id: string; total: number; points: number }[];
+
     skipped: boolean;
     survival: boolean;
     duel: boolean;

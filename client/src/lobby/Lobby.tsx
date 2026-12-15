@@ -162,6 +162,49 @@ export function Lobby() {
         .filter((p) => room.leaders.includes(p.id))
         .map((p) => p.nickname)
         .join(' · ');
+    function movement(id: string) {
+        if (!room || room.round < 2 || done) {
+            return null;
+        }
+        const entry = room.standings.find((r) => r.id === id);
+        if (!entry) {
+            return null;
+        }
+        const delta =
+            room.standings.filter(
+                (r) => r.total - r.points > entry.total - entry.points,
+            ).length -
+            room.standings.filter((r) => r.total > entry.total).length;
+        return delta ? (
+            <em className={delta > 0 ? 'rise' : 'fall'}>
+                {delta > 0 ? '▲' : '▼'}
+                {Math.abs(delta)}
+            </em>
+        ) : null;
+    }
+    const scores = room?.scoreMode && (
+        <div className='scores'>
+            {room.standings.map((row) => (
+                <div key={row.id}>
+                    <span>
+                        {room.standings.findIndex(
+                            (r) => r.total === row.total,
+                        ) + 1}
+                        위 ·{' '}
+                        {room.players.find((p) => p.id === row.id)?.nickname}
+                        {movement(row.id)}
+                    </span>
+                    <small>
+                        {!done &&
+                            (row.points
+                                ? (110 - row.points) / 10 + '위 +' + row.points
+                                : '0점')}
+                    </small>
+                    <strong>{row.total}점</strong>
+                </div>
+            ))}
+        </div>
+    );
     const outcome = room?.lastOutcome;
     const reveal = room?.reveal;
     const last = React.useRef<Match['question']>(null);
@@ -300,7 +343,18 @@ export function Lobby() {
                     onClose={() => showRules(false)}
                 >
                     <small>ROULETTE QUIZ</small>
-                    <h2>최후의 한 사람이 되세요</h2>
+                    <h2>두 가지 게임 모드</h2>
+                    <p>
+                        <strong>점수전</strong> · 탈락 없이 방장이 정한 판
+                        수만큼 진행합니다. 다른 사람이 맞혀도 제한 시간까지 풀
+                        수 있어요. 모두 마치면 바로 채점합니다.
+                    </p>
+                    <p>
+                        정답 순서 또는 기록 순으로 1위 100점부터 한 등수마다
+                        10점씩 줄어듭니다. 기록이 없으면 0점입니다. 최고 누적
+                        점수가 같으면 공동 우승입니다.
+                    </p>
+                    <strong>서바이벌</strong>
                     <p>
                         2~6명이 같은 문제를 풉니다. 먼저 맞히거나 미니게임에서
                         이기면 10초 동안 판정 대상을 선택합니다.
@@ -394,9 +448,14 @@ export function Lobby() {
                             {me?.nickname} · {me?.isHost ? '방장 · ' : ''}
                             {waiting
                                 ? room.players.length + ' / 6'
-                                : me?.status === 'soul'
-                                  ? '영혼'
-                                  : '생존'}
+                                : room.scoreMode
+                                  ? '점수전 · ' +
+                                    room.standings.find((r) => r.id === me?.id)
+                                        ?.total +
+                                    '점'
+                                  : me?.status === 'soul'
+                                    ? '영혼'
+                                    : '생존'}
                         </span>
                         {!waiting && !done && (
                             <>
@@ -408,7 +467,9 @@ export function Lobby() {
                                           room.players.filter(
                                               (p) => p.status === 'alive',
                                           ).length
-                                        : ' · 연습'}
+                                        : room.scoreMode
+                                          ? ' / ' + room.roundCount
+                                          : ' · 연습'}
                                 </b>
                                 {!room.question && <strong>{seconds}초</strong>}
                             </>
@@ -419,6 +480,65 @@ export function Lobby() {
                     )}
                     {waiting ? (
                         <section className='panel waiting'>
+                            {room.players.length > 1 && (
+                                <div className='modes'>
+                                    {(['survival', 'score'] as const).map(
+                                        (mode) => (
+                                            <button
+                                                key={mode}
+                                                disabled={!me?.isHost}
+                                                aria-pressed={
+                                                    room.scoreMode ===
+                                                    (mode === 'score')
+                                                }
+                                                onClick={() =>
+                                                    action('room:mode', {
+                                                        mode,
+                                                    })
+                                                }
+                                            >
+                                                {mode === 'score'
+                                                    ? '점수전'
+                                                    : '서바이벌'}
+                                            </button>
+                                        ),
+                                    )}
+                                    {room.scoreMode && (
+                                        <label className='round-picker'>
+                                            총 라운드
+                                            <select
+                                                disabled={!me?.isHost}
+                                                value={room.roundCount}
+                                                onChange={(e) =>
+                                                    action('room:mode', {
+                                                        mode: 'score',
+                                                        rounds: Number(
+                                                            e.target.value,
+                                                        ),
+                                                    })
+                                                }
+                                            >
+                                                {Array.from(
+                                                    { length: 50 },
+                                                    (_, i) => (
+                                                        <option
+                                                            key={i}
+                                                            value={i + 1}
+                                                        >
+                                                            {i + 1}판
+                                                        </option>
+                                                    ),
+                                                )}
+                                            </select>
+                                        </label>
+                                    )}
+                                    <p>
+                                        {room.scoreMode
+                                            ? '정답 순서·기록에 따라 1위 100점, 2위 90점, 3위 80점… 미제출은 0점입니다.'
+                                            : '마지막까지 살아남으면 승리합니다.'}
+                                    </p>
+                                </div>
+                            )}
                             <div className='roster'>
                                 {room.players.map((p) => (
                                     <span key={p.id}>
@@ -514,12 +634,18 @@ export function Lobby() {
                     ) : done ? (
                         <section className='panel'>
                             <h2>
-                                {room.survival
-                                    ? winners
-                                        ? winners + ' · 최후의 생존자'
-                                        : '생존자 없음'
-                                    : '연습 종료'}
+                                {room.scoreMode
+                                    ? winners +
+                                      (room.leaders.length > 1
+                                          ? ' · 공동 우승'
+                                          : ' · 우승')
+                                    : room.survival
+                                      ? winners
+                                          ? winners + ' · 최후의 생존자'
+                                          : '생존자 없음'
+                                      : '연습 종료'}
                             </h2>
+                            {scores}
                             {me?.isHost && (
                                 <button
                                     className='primary'
@@ -602,74 +728,80 @@ export function Lobby() {
                                 )}
                             {room.phase === 'result' && (
                                 <>
-                                    <div
-                                        aria-live='polite'
-                                        className={
-                                            room.eliminated
-                                                ? 'outcome lost'
-                                                : 'outcome'
-                                        }
-                                    >
-                                        <small>
-                                            {room.eliminated
-                                                ? 'ELIMINATED'
-                                                : room.spared
-                                                  ? 'SURVIVED'
-                                                  : room.duel
-                                                    ? 'FINAL DUEL'
-                                                    : 'ROUND ' + room.round}
-                                        </small>
-                                        <h2>
-                                            {room.eliminated
-                                                ? room.eliminated + ' 탈락'
-                                                : room.spared
-                                                  ? room.spared + ' 생존'
-                                                  : outcome?.kind === 'soul'
-                                                    ? '영혼의 선택 종료'
-                                                    : room.skipped
-                                                      ? '정답 확인'
-                                                      : arcade && !room.survival
-                                                        ? payload.kind ===
-                                                          'ladder'
-                                                            ? '사다리 추첨 결과'
-                                                            : '내 기록'
-                                                        : room.you.kordle
-                                                                ?.attemptsLeft ===
-                                                            0
-                                                          ? '추측 기회 소진'
-                                                          : outcome?.kind ===
-                                                              'living'
-                                                            ? room.survival
-                                                                ? '선택 종료 · 탈락 없음'
+                                    {room.scoreMode ? (
+                                        scores
+                                    ) : (
+                                        <div
+                                            aria-live='polite'
+                                            className={
+                                                room.eliminated
+                                                    ? 'outcome lost'
+                                                    : 'outcome'
+                                            }
+                                        >
+                                            <small>
+                                                {room.eliminated
+                                                    ? 'ELIMINATED'
+                                                    : room.spared
+                                                      ? 'SURVIVED'
+                                                      : room.duel
+                                                        ? 'FINAL DUEL'
+                                                        : 'ROUND ' + room.round}
+                                            </small>
+                                            <h2>
+                                                {room.eliminated
+                                                    ? room.eliminated + ' 탈락'
+                                                    : room.spared
+                                                      ? room.spared + ' 생존'
+                                                      : outcome?.kind === 'soul'
+                                                        ? '영혼의 선택 종료'
+                                                        : room.skipped
+                                                          ? '정답 확인'
+                                                          : arcade &&
+                                                              !room.survival
+                                                            ? payload.kind ===
+                                                              'ladder'
+                                                                ? '사다리 추첨 결과'
+                                                                : '내 기록'
+                                                            : room.you.kordle
+                                                                    ?.attemptsLeft ===
+                                                                0
+                                                              ? '추측 기회 소진'
+                                                              : outcome?.kind ===
+                                                                  'living'
+                                                                ? room.survival
+                                                                    ? '선택 종료 · 탈락 없음'
+                                                                    : room.you
+                                                                            .choice !==
+                                                                        undefined
+                                                                      ? '승리'
+                                                                      : '정답입니다'
                                                                 : room.you
                                                                         .choice !==
                                                                     undefined
-                                                                  ? '승리'
-                                                                  : '정답입니다'
-                                                            : room.you
-                                                                    .choice !==
-                                                                undefined
-                                                              ? room.survival
-                                                                  ? '승자 없음'
-                                                                  : '가상 참가자와 승부 종료'
-                                                              : '시간 종료'}
-                                        </h2>
-                                        {room.survival && (
-                                            <b>
-                                                {room.curseTriggered &&
-                                                    '저주 발동 · '}
-                                                {room.spared && '불발 · '}생존{' '}
-                                                {
-                                                    room.players.filter(
-                                                        (p) =>
-                                                            p.status ===
-                                                            'alive',
-                                                    ).length
-                                                }{' '}
-                                                / {room.players.length}
-                                            </b>
-                                        )}
-                                    </div>
+                                                                  ? room.survival
+                                                                      ? '승자 없음'
+                                                                      : '가상 참가자와 승부 종료'
+                                                                  : '시간 종료'}
+                                            </h2>
+                                            {room.survival && (
+                                                <b>
+                                                    {room.curseTriggered &&
+                                                        '저주 발동 · '}
+                                                    {room.spared && '불발 · '}
+                                                    생존{' '}
+                                                    {
+                                                        room.players.filter(
+                                                            (p) =>
+                                                                p.status ===
+                                                                'alive',
+                                                        ).length
+                                                    }{' '}
+                                                    / {room.players.length}
+                                                </b>
+                                            )}
+                                        </div>
+                                    )}
                                     {reveal && 'lines' in reveal && (
                                         <FenceBoard
                                             clues={[]}

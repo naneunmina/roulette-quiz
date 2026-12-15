@@ -1319,7 +1319,7 @@ select {
 }
 .orchard {
     display: grid;
-    grid-template-columns: repeat(8, 1fr);
+    grid-template-columns: repeat(10, 1fr);
     width: min(100%, 64vh, 560px);
     margin: auto;
     touch-action: none;
@@ -1372,7 +1372,7 @@ select {
     display: grid;
     grid-template-columns: repeat(4, 1fr);
     gap: 9px;
-    max-width: min(51vh, 470px);
+    max-width: min(41vh, 400px);
     margin: auto;
 }
 .pair-deck button {
@@ -1432,14 +1432,100 @@ select {
         font-size: 16px;
     }
 }
-.rivals {
-    margin: 0 36px 16px;
+.live-rivals {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+    margin: 6px auto 10px;
+    font-size: 13px;
+    color: #edcfa8;
 }
-.rivals progress {
-    height: 6px;
-    accent-color: #cc9f66;
-    margin-bottom: 6px;
+.live-rivals span {
+    background: #241d19;
+    border: 1px solid #705443;
+    border-radius: 5px;
+    padding: 4px 8px;
 }
-.block-game select {
-    margin-top: 12px;
+.live-rivals progress {
+    height: 5px;
+    margin: 3px 0;
+    accent-color: #d5a464;
+}
+.sprint button {
+    min-width: 115px;
+    margin: 4px;
+}
+.modes button {
+    width: 48%;
+    opacity: 1;
+}
+.modes button[aria-pressed='true'] {
+    border-color: #cd7666;
+    background: #612120;
+    color: white;
+}
+.modes p {
+    font-size: 14px;
+    line-height: 1.5;
+}
+.scores {
+    width: min(420px, 100%);
+    margin: 12px auto;
+    font-variant-numeric: tabular-nums;
+}
+.scores > div {
+    display: grid;
+    grid-template-columns: 1fr 90px 76px;
+    align-items: center;
+    text-align: right;
+    border-bottom: 1px solid #ffffff26;
+    padding: 6px;
+}
+.scores span {
+    text-align: left;
+}
+.scores small {
+    color: #e9b385;
+}
+.modes .round-picker {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    margin: 10px auto;
+}
+.round-picker select {
+    width: 100px;
+    padding: 6px;
+    background: #201917;
+    color: #fff4e6;
+    border: 1px solid #88685c;
+    border-radius: 4px;
+}
+.scores em {
+    display: inline-block;
+    font: 600 13px var(--numbers);
+    margin-left: 6px;
+    animation: rank-shift 0.4s ease-out;
+}
+.scores .rise {
+    color: #9ad9b8;
+}
+.scores .fall {
+    color: #f58c78;
+}
+@keyframes rank-shift {
+    from {
+        opacity: 0;
+        transform: translateY(6px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+.lane-pick button {
+    margin: 4px;
+    min-width: 72px;
 }
