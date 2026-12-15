@@ -1,6 +1,7 @@
 import { uniqueFence } from './questions/fence.js';
 import { isKordleWord } from '../shared/hangul.js';
 import { kordleWords, phrases } from './questions/bank.js';
+import { ladderPath, isArcade } from '../shared/arcade.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Server } from 'socket.io';
@@ -167,6 +168,55 @@ test(
                     false,
                 );
                 assert.equal(g.living.length, 5 - i);
+            }
+            if (isArcade(q.payload)) {
+                const board = q.payload;
+                const move = async (answer: object) => {
+                    const reply = await a.emitWithAck('answer:submit', {
+                        questionId: q.id,
+                        answer,
+                    });
+                    assert(reply.ok);
+                };
+                if (board.kind === 'ladder') {
+                    board.prize = ladderPath(0, board.rungs).at(-1)!;
+                    g.finishArcade();
+                }
+                if (board.kind === 'blocks') {
+                    await move({
+                        count: board.heights.reduce((a, b) => a + b, 0),
+                    });
+                }
+                if (board.kind === 'pairs') {
+                    for (let symbol = 0; symbol < 6; symbol++) {
+                        for (const [flip, id] of g.cards.entries()) {
+                            if (id === symbol) {
+                                await move({ flip });
+                            }
+                        }
+                    }
+                }
+                if (board.kind === 'race') {
+                    for (let tap = 1; tap <= board.goal; tap++) {
+                        await move({ tap });
+                    }
+                }
+                if (board.kind === 'apples') {
+                    for (
+                        let start = 0;
+                        start < 40 && g.phase === 'question';
+                        start += 4
+                    ) {
+                        for (let i = start; i < start + 3; i++) {
+                            if (board.fruit[i] + board.fruit[i + 1] === 10) {
+                                await move({ rect: [i, i + 1] });
+                                break;
+                            }
+                        }
+                    }
+                }
+                await decide();
+                continue;
             }
             if ('range' in q.payload) {
                 g.choices.set(g.players[0], 1);
@@ -400,10 +450,18 @@ test('입력 형식 오류와 오답을 분리하고 새로운 문제의 판정�
     for (const type of ['oddone', 'ink', 'math', 'typing', 'memory'] as const) {
         const { q, answer } = createQuestion(type);
         if ('hideAt' in q.payload) {
+            assert.deepEqual(
+                [...q.payload.preview].sort(),
+                [0, 1, 2, 3, 4, 5, 6, 7, 8],
+            );
             assert.equal(grade(q, answer, answer), undefined);
             q.payload.hideAt = Date.now() - 1;
             assert.equal(
-                grade(q, answer, { sequence: [1, 1, 1, 1, 1] }),
+                grade(q, answer, { sequence: [0, 1, 2, 3, 4] }),
+                undefined,
+            );
+            assert.equal(
+                grade(q, answer, { sequence: [0, 1, 2, 3, 4, 5, 6, 7, 7] }),
                 undefined,
             );
         }
@@ -745,7 +803,7 @@ test('저주를 유지하는 영혼의 선택과 기록은 승부에서 제외�
     }
 });
 
-test('두 명으로 시작하거나 결전에 진입해도 9종만 반복 출제한다', () => {
+test('두 명으로 시작하거나 결전에 진입해도 13종만 반복 출제한다', () => {
     const g = new Game('DUEL');
     try {
         g.players = [0, 1, 2].map((seat) => ({
@@ -783,13 +841,17 @@ test('두 명으로 시작하거나 결전에 진입해도 9종만 반복 출제
             'stopwatch',
             'shuffle',
             'shadow',
+            'race',
+            'apples',
+            'pairs',
+            'blocks',
         ].sort();
         assert.deepEqual(g.allowedQuestions().sort(), expected);
         clearTimeout(g.timer);
         g.remaining = ['timing', 'minority', 'kordle'];
         for (let n = 0; n < 3; n++) {
             const seen = new Set<string>();
-            for (let i = 0; i < 9; i++) {
+            for (let i = 0; i < expected.length; i++) {
                 g.next();
                 clearTimeout(g.timer);
                 seen.add(g.upcoming!);
