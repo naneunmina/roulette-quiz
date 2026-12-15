@@ -57,12 +57,15 @@ test('첫 판 일반, 연속 역방향 금지, 별도 순환, 2인 제외', () =
         for (let i = 0; i < 12; i++) {
             g.next();
             clearTimeout(g.timer);
+            if (i >= 6) {
+                assert.notEqual(g.upcoming, 'ladder');
+            }
             assert.equal(reversed(g.upcoming), n === 3 && i % 2 === 1);
-            if (i < 4 && reversed(g.upcoming)) {
+            if (i < 6 && reversed(g.upcoming)) {
                 pool.add(g.upcoming);
             }
         }
-        assert.equal(pool.size, n === 3 ? 2 : 0);
+        assert.equal(pool.size, n === 3 ? 3 : 0);
     }
 });
 for (const type of reverseTypes) {
@@ -246,4 +249,29 @@ test('금고 다섯 번 모두 판정하고 총점과 오차로 순위를 매긴
         g.players.map((p) => g.points.get(p)),
         [100, 90, 80],
     );
+});
+
+test('전선 다섯 쌍을 모두 연결해도 빈칸이 남으면 거부한다', () => {
+    const paths = Array.from({ length: 5 }, (_, y) =>
+        Array.from({ length: 6 }, (_, x) => 6 * y + x),
+    );
+    assert(
+        !correctLayout(
+            { trial: 'wires', ends: paths.map((p) => [p[0], p[5]]) },
+            { paths },
+        ),
+    );
+});
+test('전선 생성 해답은 36칸을 덮고 각 선은 두 번 이상 꺾인다', () => {
+    for (let i = 0; i < 500; i++) {
+        const { board, solution } = makeTrial('wires');
+        assert(
+            solution && 'paths' in solution && correctLayout(board, solution),
+        );
+        assert.equal(new Set(solution.paths.flat()).size, 36);
+        for (const line of solution.paths) {
+            assert(line.length >= 6);
+            assert(new Set(line.slice(1).map((v, j) => v - line[j])).size >= 3);
+        }
+    }
 });

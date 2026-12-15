@@ -1701,26 +1701,26 @@ select {
 .arrow-run .arrow-error[role='status'] {
     color: #ff927c;
 }
-.arrow-run .trial-keys {
+:is(.arrow-run, .bomb-panel) .trial-keys {
     display: grid;
     grid-template-columns: repeat(3, 60px);
     justify-content: center;
 }
-.arrow-run .trial-keys button {
+:is(.arrow-run, .bomb-panel) .trial-keys button {
     padding: 6px;
     font-size: 26px;
     min-height: 44px;
 }
-.arrow-run .trial-keys button:first-child {
+:is(.arrow-run, .bomb-panel) .trial-keys button:first-child {
     grid-column: 2;
 }
-.arrow-run .trial-keys button:nth-child(2) {
+:is(.arrow-run, .bomb-panel) .trial-keys button:nth-child(2) {
     grid-area: 2/3;
 }
-.arrow-run .trial-keys button:nth-child(3) {
+:is(.arrow-run, .bomb-panel) .trial-keys button:nth-child(3) {
     grid-area: 2/2;
 }
-.arrow-run .trial-keys button:last-child {
+:is(.arrow-run, .bomb-panel) .trial-keys button:last-child {
     grid-area: 2/1;
 }
 .trial-keys button {
@@ -2152,6 +2152,36 @@ select {
     margin-top: 5px;
     font-size: 13px;
 }
-.bomb-controls {
-    min-height: 64px;
+.bomb-panel {
+    padding: 16px;
+    border: 1px solid #594638;
+    border-radius: 12px;
+    background: #171412;
+}
+.bomb-panel.mine {
+    border-color: #c66149;
+    background: radial-gradient(ellipse at top, #471f18, #170f0e 75%);
+}
+.bomb-panel.mine strong {
+    color: #ffbc99;
+}
+.bomb-roster button.holder:disabled {
+    border-color: #f7795c;
+    color: #ff947a;
+    opacity: 1;
+}
+.bomb-roster button[aria-pressed='true'] {
+    background: #ffda98;
+    color: #281506;
+}
+.bomb-roster kbd {
+    border: 1px solid currentColor;
+    padding: 0 5px;
+    margin-right: 6px;
+    border-radius: 4px;
+}
+.bomb-panel:not(.mine) .bomb-sequence span {
+    font-size: 24px;
+    line-height: 42px;
+    width: 48px;
 }

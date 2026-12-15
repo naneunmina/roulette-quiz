@@ -302,8 +302,7 @@ export function Puzzle({
             </aside>
             {!!room.you.rivals?.length &&
                 !reversed(q.type) &&
-                q.type !== 'timing' &&
-                q.type !== 'ladder' && (
+                q.type !== 'timing' && (
                     <div className='live-rivals'>
                         {room.you.rivals.map((r, i) => (
                             <span key={i}>

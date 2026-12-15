@@ -40,7 +40,7 @@ export const questionNames = {
     bomb: '폭탄 돌리기',
     croc: '악어게임',
     race: '질주',
-    ladder: '행운의 사다리',
+    ladder: '불운의 사다리',
     apples: '사과 수확',
     pairs: '카드 짝맞추기',
     blocks: '블록 세기',

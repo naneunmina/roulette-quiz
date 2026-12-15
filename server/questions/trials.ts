@@ -100,30 +100,49 @@ export function makeTrial(type: Trial['trial']): {
             solution: { layout },
         };
     }
-    // Grow disjoint paths together; endpoints alone are sent to players.
-    for (let attempt = 0; attempt < 60; attempt++) {
-        const taken = new Set(
-            mix(Array.from({ length: 36 }, (_, i) => i)).slice(0, 5),
-        );
-        const paths = [...taken].map((i) => [i]);
-        for (let step = 0; step < 7; step++) {
-            for (const p of paths) {
-                const j = mix([0, 1, 2, 3])
-                    .map((d) => neighbor(p.at(-1)!, d, 6))
-                    .find((v) => v >= 0 && !taken.has(v));
-                if (j !== undefined) {
-                    p.push(j);
-                    taken.add(j);
-                }
-            }
+    // One continuous route covers all cells. Reversing a prefix whose
+    // successor touches the head keeps that invariant while varying the route.
+    const route = [
+        2, 3, 4, 5, 11, 10, 9, 8, 7, 1, 0, 6, 12, 13, 19, 18, 24, 30, 31, 32,
+        33, 34, 35, 29, 28, 27, 21, 22, 23, 17, 16, 15, 14, 20, 26, 25,
+    ];
+    function splitRoute(lengths: number[]) {
+        let start = 0;
+        return lengths.map((n) => route.slice(start, (start += n)));
+    }
+    const lengths = [6, 7, 8, 6, 9];
+    const fallback = splitRoute(lengths);
+    for (let step = 0; step < 300; step++) {
+        if (randomInt(2)) {
+            route.reverse();
         }
-        if (paths.every((p) => p.length >= 3) && taken.size >= 28) {
-            return wires(paths);
+        const adjacent = neighbor(route[0], randomInt(4), 6);
+        const pivot = route.indexOf(adjacent);
+        if (pivot < 2) {
+            continue;
+        }
+        route.splice(0, pivot, ...route.slice(0, pivot).reverse());
+        if (step < 40) {
+            continue;
+        }
+        const paths = splitRoute(mix(lengths));
+        if (
+            paths.every((path) => {
+                const first = path[0],
+                    last = path.at(-1)!;
+                const distance =
+                    Math.abs((first % 6) - (last % 6)) +
+                    Math.abs(Math.floor(first / 6) - Math.floor(last / 6));
+                const directions = new Set(
+                    path.slice(1).map((v, i) => v - path[i]),
+                );
+                return distance >= 2 && directions.size >= 3;
+            })
+        ) {
+            return wires(mix(paths));
         }
     }
-    return wires(
-        [0, 1, 2, 3, 4].map((r) => [0, 1, 2, 3, 4, 5].map((c) => 6 * r + c)),
-    );
+    return wires(mix(fallback));
     function wires(paths: number[][]): { board: Trial; solution: TrialInput } {
         return {
             board: {

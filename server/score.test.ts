@@ -1,3 +1,4 @@
+import { ladderPath } from '../shared/arcade.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Game } from './game.js';
@@ -64,9 +65,9 @@ function setup(g: Game, count: number) {
     g.scoreMode = true;
 }
 for (const [count, size, limit] of [
-    [2, 22, 45],
-    [3, 23, 40],
-    [3, 23, 5],
+    [2, 21, 45],
+    [3, 22, 40],
+    [3, 22, 5],
 ]) {
     test('점수전 ' + count + '인 ' + limit + '판 유형 순환과 종료', () => {
         const g = new Game('MODE');
@@ -80,13 +81,11 @@ for (const [count, size, limit] of [
             clearTimeout(g.timer);
             assert.equal(g.roundCount, limit);
             assert.equal(g.round, i + 1);
-            if (i === size || (i > size && (i - size) % (size - 1) === 0)) {
+            if (i % size === 0) {
                 drawn.clear();
             }
             assert(g.upcoming);
-            if (i >= size) {
-                assert.notEqual(g.upcoming, 'ladder');
-            }
+            assert.notEqual(g.upcoming, 'ladder');
             assert.notEqual(g.upcoming, last);
             assert(!drawn.has(g.upcoming));
             if (count === 2) {
@@ -171,7 +170,7 @@ test('사과는 16개를 넘어도 계속 수확하고 새 판에서 누적한�
         clearTimeout(g.timer);
     }
 });
-test('사다리 선택 중 당첨 정보는 숨기고 출발점 중복을 막는다', () => {
+test('사다리 선택 중 패배 경로는 숨기고 출발점 중복을 막는다', () => {
     const g = new Game('LANE');
     setup(g, 3);
     g.current = createQuestion('ladder', undefined, ['0', '1', '2']);
@@ -187,6 +186,16 @@ test('사다리 선택 중 당첨 정보는 숨기고 출발점 중복을 막는
         );
     }
     assert.equal(g.entrants[2], g.players[0]);
+    const board = g.current.q.payload;
+    assert('kind' in board && board.kind === 'ladder');
+    board.prize = ladderPath(2, board.rungs).at(-1)!;
+    g.finishArcade();
+    clearTimeout(g.timer);
+    assert.deepEqual(
+        g.players.map((p) => g.points.get(p)),
+        [0, 100, 100],
+    );
+    assert.deepEqual(g.current.answer, { text: '0 패배' });
 });
 test('감각의 10초는 조기 정지와 재입력을 제외하고 10초에 가까운 순서로 채점한다', () => {
     const g = new Game('TIME');
@@ -216,4 +225,21 @@ test('감각의 10초는 조기 정지와 재입력을 제외하고 10초에 가
     } finally {
         clearTimeout(g.timer);
     }
+});
+test('서바이벌 사다리는 패배 경로 한 명만 역방향 판정을 받는다', () => {
+    const g = new Game('LOSS', (limit) => limit - 1);
+    setup(g, 3);
+    g.scoreMode = false;
+    g.survival = true;
+    g.phase = 'question';
+    g.entrants = g.players.slice();
+    g.current = createQuestion('ladder', undefined, ['0', '1', '2']);
+    const board = g.current.q.payload;
+    assert('kind' in board && board.kind === 'ladder');
+    board.prize = ladderPath(1, board.rungs).at(-1)!;
+    g.finishArcade();
+    clearTimeout(g.timer);
+    assert.equal(g.phase, 'result');
+    assert.equal(g.spared, '1');
+    assert.equal(g.chancesLeft, 5);
 });

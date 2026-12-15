@@ -36,8 +36,8 @@ const groups = [
             'memory',
         ],
     ],
-    ['관찰 · 선택', ['pairs', 'shadow', 'shuffle', 'minority', 'ladder']],
-    ['역방향', ['bomb', 'croc']],
+    ['관찰 · 선택', ['pairs', 'shadow', 'shuffle', 'minority']],
+    ['역방향', ['bomb', 'croc', 'ladder']],
 ] as const;
 export function Rulebook({
     close,

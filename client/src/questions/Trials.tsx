@@ -1,3 +1,4 @@
+import { Bomb } from './Bomb.js';
 import { useState, useEffect, useRef } from 'react';
 import {
     arrows,
@@ -71,11 +72,6 @@ export function Trials({
     }, [board.trial, stage, origin]);
     const turn = 'turn' in board ? board.turn : undefined;
     const mine = turn && turn.active === turn.self;
-    const bomb = board.trial === 'bomb';
-    const targets =
-        turn?.names
-            .map((_, i) => i)
-            .filter((i) => i !== turn.active && i !== turn.previous) ?? [];
     function key(i: number) {
         if (blocked) {
             return;
@@ -108,28 +104,10 @@ export function Trials({
             });
         } else if (board.trial === 'safe') {
             play({ step: i, index: stage, elapsed: displayed.current });
-        } else if (turn && mine && turn.keys.length) {
-            play({ pick: i, serial: turn.serial });
         }
     }
     useEffect(() => {
         const press = (e: KeyboardEvent) => {
-            if (
-                bomb &&
-                mine &&
-                !blocked &&
-                !turn.keys.length &&
-                /^[1-6]$/.test(e.key) &&
-                !e.altKey &&
-                !e.metaKey &&
-                !e.ctrlKey
-            ) {
-                const target = targets[Number(e.key) - 1];
-                if (!e.repeat && target !== undefined) {
-                    play({ pick: target, serial: turn.serial });
-                }
-                return;
-            }
             const i = [
                 'ArrowUp',
                 'ArrowRight',
@@ -137,7 +115,7 @@ export function Trials({
                 'ArrowLeft',
             ].indexOf(e.code);
             if (
-                (i >= 0 && (board.trial === 'arrows' || turn?.keys.length)) ||
+                (i >= 0 && board.trial === 'arrows') ||
                 (e.code === 'Space' && board.trial === 'safe')
             ) {
                 e.preventDefault();
@@ -149,15 +127,17 @@ export function Trials({
         window.addEventListener('keydown', press);
         return () => window.removeEventListener('keydown', press);
     });
-    const keys = (
-        <div className='trial-keys'>
-            {arrows.map((a, i) => (
-                <button key={a} onClick={() => key(i)}>
-                    {a}
-                </button>
-            ))}
-        </div>
-    );
+    if (board.trial === 'bomb' && turn) {
+        return (
+            <Bomb
+                key={turn.active}
+                turn={turn}
+                play={play}
+                blocked={blocked}
+                elapsed={now - start}
+            />
+        );
+    }
     if (board.trial === 'arrows') {
         return (
             <section className='arrow-run'>
@@ -190,7 +170,13 @@ export function Trials({
                         ? '입력 완료'
                         : feedback || '강조된 칸부터 입력하세요'}
                 </div>
-                {keys}
+                <div className='trial-keys'>
+                    {arrows.map((a, i) => (
+                        <button key={a} onClick={() => key(i)}>
+                            {a}
+                        </button>
+                    ))}
+                </div>
             </section>
         );
     }
@@ -246,116 +232,23 @@ export function Trials({
         const pick = (n: number) => play({ pick: n, serial: turn.serial });
         return (
             <section className='reverse-game'>
-                {!bomb && (
-                    <strong>
-                        {mine ? '내 차례' : turn.names[turn.active] + ' 차례'}{' '}
-                        {board.trial !== 'bomb' &&
-                            Math.max(0, Math.ceil((turn.until - now) / 1000)) +
-                                '초'}
-                    </strong>
-                )}
-                {board.trial === 'bomb' ? (
-                    <div className='bomb-panel'>
-                        <strong aria-live='polite'>
-                            <span
-                                aria-hidden='true'
-                                className='fuse'
-                                style={{
-                                    animationDuration:
-                                        Math.max(
-                                            0.35,
-                                            1 - (now - start) / 30000,
-                                        ) + 's',
-                                }}
-                            >
-                                ●
-                            </span>
-                            {mine
-                                ? '내가 폭탄을 들고 있어요'
-                                : turn.names[turn.active] +
-                                  ' 님이 폭탄 보유 중'}
-                        </strong>
-                        <p>
-                            {mine
-                                ? turn.keys.length
-                                    ? '① 아래 화살표를 왼쪽부터 따라 누르세요 · 틀리면 새 순서로 다시 시작'
-                                    : '② 받을 사람을 클릭하거나 아래 번호 키를 누르세요'
-                                : turn.keys.length
-                                  ? '방향키 입력 중 · 내게 오면 왼쪽부터 세 개를 누르세요'
-                                  : '폭탄을 넘길 상대를 고르는 중'}
-                        </p>
-                        <div className='bomb-sequence'>
-                            {cells(3).map((i) => {
-                                const pos = i + turn.keys.length - 3;
-                                return (
-                                    <span
-                                        key={i}
-                                        className={
-                                            pos < 0
-                                                ? 'done'
-                                                : pos === 0
-                                                  ? 'next'
-                                                  : ''
-                                        }
-                                    >
-                                        {pos < 0 ? '✓' : arrows[turn.keys[pos]]}
-                                    </span>
-                                );
-                            })}
-                        </div>
-                        <div className='bomb-controls'>
-                            {mine && !!turn.keys.length && keys}
-                        </div>
-                        <div className='bomb-roster'>
-                            {turn.names.map((name, i) => {
-                                const slot = targets.indexOf(i);
-                                const ready =
-                                    mine &&
-                                    !turn.keys.length &&
-                                    slot >= 0 &&
-                                    !blocked;
-                                return (
-                                    <button
-                                        key={i}
-                                        disabled={!ready}
-                                        className={ready ? 'primary' : ''}
-                                        onClick={() => pick(i)}
-                                    >
-                                        {name}
-                                        {turn.self === i ? ' (나)' : ''}
-                                        <small>
-                                            {i === turn.active
-                                                ? '보유 중'
-                                                : i === turn.previous
-                                                  ? '직전 전달자 · 불가'
-                                                  : ready
-                                                    ? slot + 1 + '번 · 넘기기'
-                                                    : '받을 수 있음'}
-                                        </small>
-                                    </button>
-                                );
-                            })}
-                        </div>
-                    </div>
-                ) : (
-                    <>
-                        <p>이빨 하나를 고르세요. 함정은 단 하나입니다.</p>
-                        <div className='teeth'>
-                            {cells(turn.size).map((i) => (
-                                <button
-                                    key={i}
-                                    disabled={!mine || turn.used.includes(i)}
-                                    onClick={() => pick(i)}
-                                >
-                                    {turn.used.includes(i) ? '·' : i + 1}
-                                </button>
-                            ))}
-                        </div>
-                    </>
-                )}
-                {board.trial !== 'bomb' && (
-                    <small>4초가 지나면 자동 선택됩니다.</small>
-                )}
+                <strong>
+                    {mine ? '내 차례' : turn.names[turn.active] + ' 차례'}{' '}
+                    {Math.max(0, Math.ceil((turn.until - now) / 1000))}초
+                </strong>
+                <p>이빨 하나를 고르세요. 함정은 단 하나입니다.</p>
+                <div className='teeth'>
+                    {cells(turn.size).map((i) => (
+                        <button
+                            key={i}
+                            disabled={!mine || turn.used.includes(i)}
+                            onClick={() => pick(i)}
+                        >
+                            {turn.used.includes(i) ? '·' : i + 1}
+                        </button>
+                    ))}
+                </div>
+                <small>4초가 지나면 자동 선택됩니다.</small>
             </section>
         );
     }
@@ -517,6 +410,10 @@ export function Trials({
     if (board.trial !== 'wires') {
         return null;
     }
+    const occupied = new Set([...board.ends.flat(), ...paths.flat()]);
+    const connected = paths.filter(
+        (line, k) => line.length > 1 && board.ends[k].includes(line.at(-1)!),
+    ).length;
     function extend(i: number) {
         const k = drag.current;
         if (k < 0 || board.trial !== 'wires') {
@@ -560,7 +457,13 @@ export function Trials({
                     return (
                         <button
                             key={i}
-                            style={{ color: palette[k] }}
+                            style={{
+                                color: palette[k],
+                                background:
+                                    connected === 5 && !occupied.has(i)
+                                        ? '#843724'
+                                        : undefined,
+                            }}
                             onPointerDown={(e) => {
                                 if (
                                     e.currentTarget.hasPointerCapture(
@@ -610,8 +513,10 @@ export function Trials({
                 </svg>
             </div>
             <p>
-                상하좌우로 드래그 · 같은 단자에서 다시 시작하면 해당 선만
-                지워집니다.
+                연결 {connected}/5 · 빈칸 {36 - occupied.size}개 ·{' '}
+                {connected === 5 && occupied.size < 36
+                    ? '붉은 칸을 지나도록 단자에서 다시 그리세요'
+                    : '단자를 다시 누르면 해당 선만 지워져요'}
             </p>
             <button onClick={() => draw(paths.map(() => []))}>초기화</button>
         </>
