@@ -45,7 +45,7 @@ export function marks(word: string, jamo: string[]) {
 }
 const seconds: Record<QuestionType, number> = {
     race: 12,
-    ladder: 8,
+    ladder: 12,
     apples: 40,
     pairs: 40,
     blocks: 30,

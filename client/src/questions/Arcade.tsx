@@ -15,7 +15,6 @@ type Props = {
     now: number;
     elapsed: number;
     lane?: number;
-    rivals?: number[];
 };
 
 function Race({
@@ -23,26 +22,30 @@ function Race({
     blocked,
     score,
     goal,
-    rivals,
 }: {
-    rivals?: number[];
     play: Play;
     blocked: boolean;
     score: number;
     goal: number;
 }) {
     const seq = useRef(score);
-    function step() {
-        if (blocked || seq.current >= goal) {
+    const [next, setNext] = useState(score % 2 ? 'right' : 'left');
+    function step(side: 'left' | 'right') {
+        if (
+            blocked ||
+            seq.current >= goal ||
+            side !== (seq.current % 2 ? 'right' : 'left')
+        ) {
             return;
         }
         seq.current = Math.max(seq.current, score) + 1;
-        play({ tap: seq.current });
+        setNext(side === 'left' ? 'right' : 'left');
+        play({ tap: seq.current, side });
     }
     useEffect(() => {
         function key(e: KeyboardEvent) {
             if (
-                e.code !== 'Space' ||
+                (e.code !== 'ArrowLeft' && e.code !== 'ArrowRight') ||
                 e.altKey ||
                 e.ctrlKey ||
                 e.metaKey ||
@@ -53,7 +56,7 @@ function Race({
             }
             e.preventDefault();
             if (!e.repeat) {
-                step();
+                step(e.code === 'ArrowLeft' ? 'left' : 'right');
             }
         }
         window.addEventListener('keydown', key);
@@ -80,22 +83,18 @@ function Race({
                     </svg>
                 </div>
             </div>
-            {!!rivals?.length && (
-                <div className='rivals'>
-                    {rivals.map((n, i) => (
-                        <progress
-                            key={i}
-                            aria-label={'상대 ' + (i + 1)}
-                            max={goal}
-                            value={n}
-                        />
-                    ))}
-                </div>
-            )}
-            <button className='primary' onClick={step}>
-                스페이스바 또는 클릭 · {score} / {goal}
-            </button>
-            <p>길게 누르면 한 번만 인정돼요. 먼저 결승선을 통과하세요.</p>
+            <p>
+                {score} / {goal} · 왼쪽부터 번갈아 누르세요
+            </p>
+            {(['left', 'right'] as const).map((side) => (
+                <button
+                    key={side}
+                    className={next === side ? 'primary' : ''}
+                    onClick={() => step(side)}
+                >
+                    {side === 'left' ? '← 왼쪽' : '오른쪽 →'}
+                </button>
+            ))}
         </div>
     );
 }
@@ -112,7 +111,17 @@ function Ladder({
     const { lanes, rungs, prize } = board;
     const x = (i: number) => 60 + i * 120;
     const width = lanes.length * 120;
-    const progress = Math.min(1, Math.max(0, (elapsed - 600) / 6200));
+    const progress = Math.max(
+        0,
+        Math.min(
+            1,
+            elapsed < 5700
+                ? (elapsed - 600) / 5600
+                : elapsed < 6500
+                  ? 5100 / 5600
+                  : (elapsed - 1400) / 5600,
+        ),
+    );
     return (
         <div className='ladder-show'>
             <svg
@@ -182,15 +191,15 @@ function Ladder({
 }
 
 function Apples({
+    shuffled,
     fruit,
     state,
     play,
-    goal,
 }: {
+    shuffled: boolean;
     fruit: number[];
     state?: ArcadeView;
     play: Play;
-    goal: number;
 }) {
     const [drag, setDrag] = useState<[number, number]>();
     const selected = drag
@@ -202,8 +211,8 @@ function Apples({
         const index = (v: number, n: number) =>
             Math.max(0, Math.min(n - 1, Math.floor(v * n)));
         return (
-            index((e.clientY - r.top) / r.height, 5) * 8 +
-            index((e.clientX - r.left) / r.width, 8)
+            index((e.clientY - r.top) / r.height, 6) * 10 +
+            index((e.clientX - r.left) / r.width, 10)
         );
     }
     return (
@@ -262,14 +271,15 @@ function Apples({
                 ))}
             </div>
             <p>
-                선택 합계 <strong>{sum}</strong> · 수확 {state?.score ?? 0} /{' '}
-                {goal}개 · 빈칸은 0으로 계산해요.
+                선택 합계 <strong>{sum}</strong> · 수확 {state?.score ?? 0}개 ·
+                빈칸은 0점 ·{' '}
+                {shuffled ? '남은 사과를 다시 섞었어요' : '막히면 자동 재배열'}
             </p>
         </>
     );
 }
 
-const faces = ['♞', '☾', '✦', '♣', '⚿', '♜'];
+const faces = ['♞', '☾', '✦', '♣', '♛', '♜', '☀', '♠'];
 export function Arcade({
     board,
     state,
@@ -278,7 +288,6 @@ export function Arcade({
     elapsed,
     now,
     lane,
-    rivals,
 }: Props) {
     switch (board.kind) {
         case 'race':
@@ -286,20 +295,55 @@ export function Arcade({
                 <Race
                     play={play}
                     blocked={blocked}
-                    rivals={rivals}
+
                     score={state?.score ?? 0}
                     goal={board.goal}
                 />
             );
         case 'ladder':
-            return <Ladder board={board} elapsed={elapsed} lane={lane} />;
+            if (board.taken) {
+                const picked = lane !== undefined && board.taken.includes(lane);
+                return (
+                    <div className='lane-pick'>
+                        <p>
+                            {picked
+                                ? '내 출발점이 확정됐어요.'
+                                : '출발점을 선택하세요. 남은 자리는 자동 배정됩니다.'}{' '}
+                            · {Math.max(0, Math.ceil((4000 - elapsed) / 1000))}
+                            초
+                        </p>
+                        {board.lanes.map((name, i) => (
+                            <button
+                                key={i}
+                                disabled={
+                                    picked ||
+                                    board.taken?.includes(i) ||
+                                    lane === -1
+                                }
+                                className={lane === i ? 'primary' : ''}
+                                onClick={() => play({ lane: i })}
+                            >
+                                {i + 1}번<br />
+                                {board.taken?.includes(i)
+                                    ? lane === i
+                                        ? '나'
+                                        : name
+                                    : '빈자리'}
+                            </button>
+                        ))}
+                    </div>
+                );
+            }
+            return (
+                <Ladder board={board} elapsed={elapsed - 4000} lane={lane} />
+            );
         case 'apples':
             return (
                 <Apples
+                    shuffled={now < (state?.shuffleUntil ?? 0)}
                     play={play}
                     fruit={board.fruit}
                     state={state}
-                    goal={board.goal}
                 />
             );
         case 'pairs':
@@ -308,10 +352,11 @@ export function Arcade({
                     <div className='pair-deck'>
                         {Array.from({ length: board.size }, (_, i) => {
                             const cleared = state?.removed.includes(i);
-                            const shown =
-                                state?.open.length === 2 && now >= state.until
-                                    ? undefined
-                                    : state?.open.find(([id]) => id === i)?.[1];
+                            const shown = state?.preview
+                                ? state.preview[i]
+                                : state?.open.length === 2 && now >= state.until
+                                  ? undefined
+                                  : state?.open.find(([id]) => id === i)?.[1];
                             return (
                                 <button
                                     key={i}
@@ -340,7 +385,10 @@ export function Arcade({
                         })}
                     </div>
                     <p>
-                        같은 문양을 두 장씩 찾으세요 · {state?.score ?? 0} / 6쌍
+                        {state?.preview
+                            ? '위치를 기억하세요'
+                            : '같은 문양을 두 장씩 찾으세요'}{' '}
+                        · {state?.score ?? 0} / 8쌍
                     </p>
                 </>
             );
@@ -352,7 +400,7 @@ export function Arcade({
 function Blocks({ heights, play }: { heights: number[]; play: Play }) {
     const [turn, rotate] = useState(0);
     const [value, setValue] = useState('');
-    const [level, setLevel] = useState(0);
+    const [overhead, toggle] = useState(false);
     const stacks = heights
         .map((h, i) => {
             let x = i % 5,
@@ -365,26 +413,38 @@ function Blocks({ heights, play }: { heights: number[]; play: Play }) {
         .sort((a, b) => a.x + a.y - b.x - b.y);
     return (
         <div className='block-game'>
-            <svg viewBox='0 0 320 295' aria-label='회전 가능한 블록 더미'>
-                {stacks.map(({ x, y }) => (
-                    <path
-                        key={x * 5 + y}
-                        transform={
-                            'translate(' +
-                            (160 + 30 * (x - y)) +
-                            ' ' +
-                            (153 + 15 * (x + y)) +
-                            ')'
-                        }
-                        d='M0 -15L30 0L0 15L-30 0Z'
-                        fill='#382d22'
-                        stroke='#927352'
-                    />
-                ))}
-                {stacks.map(({ x, y, h }) =>
-                    Array.from(
-                        { length: level ? (h >= level ? 1 : 0) : h },
-                        (_, z) => (
+            {overhead ? (
+                <svg viewBox='0 0 250 250' aria-label='위에서 본 블록 배치'>
+                    {stacks.map(({ x, y, h }) => (
+                        <rect
+                            key={5 * x + y}
+                            x={x * 50}
+                            y={y * 50}
+                            width={49}
+                            height={49}
+                            fill={h ? '#f0d29b' : '#382d22'}
+                        />
+                    ))}
+                </svg>
+            ) : (
+                <svg viewBox='0 0 320 295' aria-label='회전 가능한 블록 더미'>
+                    {stacks.map(({ x, y }) => (
+                        <path
+                            key={x * 5 + y}
+                            transform={
+                                'translate(' +
+                                (160 + 30 * (x - y)) +
+                                ' ' +
+                                (153 + 15 * (x + y)) +
+                                ')'
+                            }
+                            d='M0 -15L30 0L0 15L-30 0Z'
+                            fill='#382d22'
+                            stroke='#927352'
+                        />
+                    ))}
+                    {stacks.map(({ x, y, h }) =>
+                        Array.from({ length: h }, (_, z) => (
                             <g
                                 key={x * 25 + y * 5 + z}
                                 transform={
@@ -407,10 +467,10 @@ function Blocks({ heights, play }: { heights: number[]; play: Play }) {
                                 />
                                 <path d='M30 0L0 15V42L30 27Z' fill='#835235' />
                             </g>
-                        ),
-                    ),
-                )}
-            </svg>
+                        )),
+                    )}
+                </svg>
+            )}
             <div>
                 <p>
                     빈틈 없이 바닥부터 쌓여 있어요.
@@ -425,17 +485,9 @@ function Blocks({ heights, play }: { heights: number[]; play: Play }) {
                         오른쪽 ↷
                     </button>
                 </div>
-                <select
-                    aria-label='블록 층별 보기'
-                    value={level}
-                    onChange={(e) => setLevel(Number(e.target.value))}
-                >
-                    {[0, 1, 2, 3, 4, 5].map((n) => (
-                        <option key={n} value={n}>
-                            {n ? n + '층만 보기' : '전체 층 보기'}
-                        </option>
-                    ))}
-                </select>
+                <button type='button' onClick={() => toggle(!overhead)}>
+                    {overhead ? '입체 보기' : '위에서 보기'}
+                </button>
                 <form
                     onSubmit={(e) => {
                         e.preventDefault();
