@@ -24,12 +24,39 @@ export type Phase =
     | 'intro'
     | 'question'
     | 'aiming'
+    | 'verdict'
     | 'cursing'
     | 'shot'
     | 'result'
     | 'gameover';
 
-export type QuestionType = 'typing' | 'kordle' | 'math' | 'reaction' | 'oddone';
+export const questionNames = {
+    typing: '타이핑',
+    kordle: '꼬들',
+    math: '세 장의 계약',
+    reaction: '반응속도',
+    oddone: '다른 그림',
+    memory: '잔상 기억',
+    ink: '잉크의 함정',
+    stopwatch: '끝자리 승부',
+    minority: '소수결',
+    timing: '눈치게임',
+    shuffle: '카드 야바위',
+    shadow: '그림자 기억',
+} as const;
+export type QuestionType = keyof typeof questionNames;
+export const inks = ['빨강', '파랑', '노랑', '초록'] as const;
+export const pigments = ['#ff6868', '#68adff', '#ffdb52', '#61e696'] as const;
+export type Sequence = { sequence: number[] };
+export interface MemoryPrompt {
+    preview: number[];
+    hideAt: number;
+}
+export interface InkPrompt {
+    label: string;
+    ink: number;
+    options: number[];
+}
 
 export type PlayerStatus = 'alive' | 'soul';
 
@@ -39,6 +66,7 @@ export interface PlayerPublic {
     seat: number; // 0~5, 원탁 자리 순서 (시계 방향)
     status: PlayerStatus;
     connected: boolean;
+    ready?: boolean;
     isHost: boolean;
 }
 
@@ -52,11 +80,13 @@ export interface QuestionPublic {
     type: QuestionType;
     payload: QuestionPayload; // 5장 참고
     startedAt: number;
-    endsAt: number; // startedAt + 60000
+    endsAt: number;
     signaled?: boolean; // reaction 전용. 신호가 이미 나갔는지
 }
 
 export interface YouView {
+    choice?: number;
+    watch?: { times: number[]; since: number };
     playerId: string;
     status: PlayerStatus;
     lockedUntil: number | null; // 오답 잠금 해제 시각
@@ -88,20 +118,32 @@ export type RoundOutcome =
     | { kind: 'timeout' };
 
 export type QuestionPayload =
+    | { range: number }
+    | { faces: string[]; until: number; swaps: number[][] }
     | TypingPayload
     | KordlePayload
     | MathPayload
     | ReactionPayload
-    | OddonePayload;
+    | OddonePayload
+    | MemoryPrompt
+    | InkPrompt;
 export type AnswerPayload =
-    TypingAnswer | KordleAnswer | MathAnswer | ReactionAnswer | OddoneAnswer;
+    | { stop: 1 | 2 }
+    | TypingAnswer
+    | KordleAnswer
+    | MathAnswer
+    | ReactionAnswer
+    | OddoneAnswer
+    | Sequence;
 export type AnswerFeedback = KordleFeedback;
 export type QuestionReveal =
+    | { best: number | null }
     | { text: string }
     | { word: string }
-    | { value: number }
+    | MathAnswer
     | ReactionAnswer
-    | { index: number };
+    | { index: number }
+    | Sequence;
 
 export interface TypingPayload {
     text: string;
@@ -116,7 +158,7 @@ export interface KordlePayload {
 }
 export interface KordleAnswer {
     word: string;
-} // 완성형 한글 2음절
+} // 완성형 한글 2~3음절, 자모 6개
 export type KordleMark = 'correct' | 'present' | 'absent';
 export interface KordleFeedback {
     guess: string;
@@ -130,11 +172,12 @@ export interface KordleProgress {
 }
 
 export interface MathPayload {
-    expression: string;
-} // 표시용. × ÷ − 기호 사용
+    cards: number[];
+    target: number;
+}
 export interface MathAnswer {
-    value: number;
-} // 정수
+    chosen: number[];
+}
 
 export type ReactionPayload = Record<string, never>; // 신호는 question:signal로
 export type ReactionAnswer = Record<string, never>; // 클릭했다는 사실만
@@ -151,11 +194,14 @@ export interface OddoneAnswer {
 export const events = [
     'room:join',
     'room:leave',
+    'room:profile',
     'game:start',
     'game:restart',
     'answer:submit',
     'aim:move',
     'aim:fire',
+    'verdict:preview',
+    'verdict:confirm',
     'curse:cast',
     'state:update',
     'question:signal',
@@ -168,3 +214,22 @@ export const events = [
     'game:over',
     'session:replaced',
 ] as const;
+
+export interface Match extends RoomView {
+    skipped: boolean;
+    survival: boolean;
+    duel: boolean;
+    watchResults: { name: string; digits: number[]; score: number }[];
+
+    canCurse: boolean;
+    selectionSeat: number | null;
+    fallenSeat: number | null;
+    chancesLeft: number;
+    spared: string | null;
+    eliminated: string | null;
+    curseTriggered: boolean;
+    upcoming: QuestionType | null;
+    leaders: string[];
+    reveal: QuestionReveal | null;
+}
+export type JoinAck = Ack<{ playerId: string; token: string; state: Match }>;
