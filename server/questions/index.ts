@@ -1,3 +1,5 @@
+import { seconds } from '../../shared/protocol.js';
+import { makeTrial } from './trials.js';
 import { arcadeBoard } from './arcade.js';
 import { kordleWords, phrases } from './bank.js';
 import { generateFence, checkFence } from './fence.js';
@@ -43,26 +45,6 @@ export function marks(word: string, jamo: string[]) {
     });
     return result;
 }
-const seconds: Record<QuestionType, number> = {
-    race: 12,
-    ladder: 12,
-    apples: 40,
-    pairs: 40,
-    blocks: 30,
-    fence: 120,
-    typing: 20,
-    math: 25,
-    ink: 12,
-    memory: 20,
-    oddone: 15,
-    kordle: 150,
-    reaction: 10,
-    minority: 12,
-    timing: 8,
-    shuffle: 14,
-    shadow: 14,
-    stopwatch: 15,
-};
 export type QuestionHistory = Map<QuestionType, string[]>;
 export function createQuestion(
     type: QuestionType,
@@ -132,6 +114,16 @@ function generateQuestion(
     let answer: QuestionReveal = {};
     const pick = (a: string[]) => a[randomInt(a.length)];
     switch (type) {
+        case 'arrows':
+        case 'safe':
+        case 'circuit':
+        case 'mirrors':
+        case 'wires':
+        case 'bomb':
+        case 'croc':
+        case 'thief':
+            q.payload = makeTrial(type).board;
+            break;
         case 'race':
         case 'ladder':
         case 'pairs':

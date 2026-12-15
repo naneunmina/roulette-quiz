@@ -64,14 +64,15 @@ function setup(g: Game, count: number) {
     g.scoreMode = true;
 }
 for (const [count, size, limit] of [
-    [2, 16, 35],
-    [3, 18, 40],
-    [3, 18, 5],
+    [2, 21, 45],
+    [3, 23, 40],
+    [3, 23, 5],
 ]) {
     test('점수전 ' + count + '인 ' + limit + '판 유형 순환과 종료', () => {
         const g = new Game('MODE');
         setup(g, count);
         g.scoreRounds = limit;
+        g.reverseRoll = () => false;
         const drawn = new Set();
         let last;
         for (let i = 0; i < limit; i++) {
