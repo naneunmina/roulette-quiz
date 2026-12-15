@@ -37,7 +37,7 @@ const groups = [
         ],
     ],
     ['관찰 · 선택', ['pairs', 'shadow', 'shuffle', 'minority', 'ladder']],
-    ['역방향', ['bomb', 'croc', 'thief']],
+    ['역방향', ['bomb', 'croc']],
 ] as const;
 export function Rulebook({
     close,
@@ -117,10 +117,8 @@ export function Rulebook({
                             {reversed(game) && (
                                 <p>
                                     서바이벌에서는 패배자가 판정을 받아요.
-                                    점수전은 패배자가 0점이고{' '}
-                                    {game === 'thief'
-                                        ? '패를 비운 순서대로 100점부터 10점씩 줄어들어요.'
-                                        : '나머지 전원이 100점을 얻어요.'}
+                                    점수전은 패배자가 0점이고 나머지 전원이
+                                    100점을 얻어요.
                                 </p>
                             )}
                             {practice && (
@@ -158,8 +156,8 @@ export function Rulebook({
                             <h3>역방향 라운드</h3>
                             <p>
                                 첫 판과 역방향 직후에는 일반 게임만 나와요.
-                                생존자 3명 이상일 때 기본 15%, 일반 5판 연속 후
-                                30%, 7판 후에는 확정이에요.
+                                접속한 생존자가 3명 이상이면 매번 10% 확률로
+                                나와요.
                             </p>
                         </>
                     )}

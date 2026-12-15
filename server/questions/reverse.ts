@@ -7,9 +7,6 @@ export class ReverseGame {
     serial = 0;
     used: number[] = [];
     keys: number[] = [];
-    finished: number[] = [];
-    draws = new Map<number, { card: number; paired: boolean; from: number }>();
-    hands: number[][];
     size: number;
     trap: number;
     until = 0;
@@ -25,53 +22,8 @@ export class ReverseGame {
         this.size = n * 3;
         this.trap = randomInt(this.size);
         this.deadline =
-            start +
-            (type === 'bomb'
-                ? randomInt(20000, 35001)
-                : type === 'croc'
-                  ? 84000
-                  : 90000);
-        this.hands = names.map(() => []);
-        if (type === 'thief') {
-            // Give each pair to distinct seats so nobody starts with an empty hand.
-            const seats = mix(names.map((_, i) => i));
-            const labels = mix(Array.from({ length: 2 * n }, (_, i) => i));
-            for (const [i, card] of labels.entries()) {
-                this.receive(seats[i % n], card);
-                this.receive(seats[(i + 1 + Math.floor(i / n)) % n], card);
-            }
-            this.receive(randomInt(n), -1);
-        }
+            start + (type === 'bomb' ? randomInt(20000, 35001) : 84000);
         this.reset(start);
-    }
-    receive(i: number, c: number) {
-        const h = this.hands[i],
-            k = h.indexOf(c);
-        if (k < 0) {
-            h.push(c);
-        } else {
-            h.splice(k, 1);
-        }
-        mix(h);
-    }
-    collect() {
-        this.hands.forEach((h, i) => {
-            if (!h.length && !this.finished.includes(i)) {
-                this.finished.push(i);
-            }
-        });
-        if (this.finished.length === this.names.length - 1) {
-            this.loser = this.hands.findIndex((h) => h.length > 0);
-        }
-    }
-    next() {
-        for (let i = 1; i <= this.names.length; i++) {
-            const j = (this.active + i) % this.names.length;
-            if (this.hands[j].length) {
-                return j;
-            }
-        }
-        return this.active;
     }
     reset(now: number) {
         this.until = now + 4000;
@@ -91,11 +43,6 @@ export class ReverseGame {
             used: this.used,
             size: this.size,
             until: this.until,
-            lastDraw: this.draws.get(self),
-            hand: this.hands[self] ?? [],
-            counts: this.hands.map((h) => h.length),
-            from: this.next(),
-            finished: this.finished,
         };
     }
     move(i: number, pick: number, serial: number, now: number) {
@@ -131,7 +78,7 @@ export class ReverseGame {
             }
             this.previous = i;
             this.active = pick;
-        } else if (this.type === 'croc') {
+        } else {
             if (pick >= this.size || this.used.includes(pick)) {
                 return false;
             }
@@ -140,20 +87,6 @@ export class ReverseGame {
                 this.loser = i;
             }
             this.active = (i + 1) % this.names.length;
-        } else {
-            const h = this.hands[this.next()];
-            if (pick >= h.length) {
-                return false;
-            }
-            const card = h[pick];
-            this.draws.set(i, {
-                card,
-                paired: this.hands[i].includes(card),
-                from: this.next(),
-            });
-            this.receive(i, h.splice(pick, 1)[0]);
-            this.collect();
-            this.active = this.next();
         }
         this.serial++;
         this.reset(now);
@@ -170,7 +103,7 @@ export class ReverseGame {
                 this.serial,
                 now,
             );
-        } else if (this.type === 'croc') {
+        } else {
             this.move(
                 this.active,
                 mix(
@@ -181,21 +114,11 @@ export class ReverseGame {
                 this.serial,
                 now,
             );
-        } else {
-            this.move(
-                this.active,
-                randomInt(this.hands[this.next()].length),
-                this.serial,
-                now,
-            );
         }
     }
     finish() {
         if (this.loser < 0) {
-            this.loser =
-                this.type === 'thief'
-                    ? this.hands.findIndex((h) => h.includes(-1))
-                    : this.active;
+            this.loser = this.active;
         }
         return this.loser;
     }

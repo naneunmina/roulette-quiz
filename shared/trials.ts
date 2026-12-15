@@ -1,7 +1,6 @@
 export const reverseNames = {
     bomb: '폭탄 돌리기',
     croc: '악어게임',
-    thief: '도둑잡기',
 };
 export type Reverse = keyof typeof reverseNames;
 export const reverseTypes = Object.keys(reverseNames) as Reverse[];
@@ -31,11 +30,6 @@ export type Turn = {
     keys: number[];
     used: number[];
     size: number;
-    lastDraw?: { card: number; paired: boolean; from: number };
-    hand: number[];
-    counts: number[];
-    from: number;
-    finished: number[];
 };
 export type TrialInput =
     | { step: number; index: number; elapsed?: number }
