@@ -188,7 +188,8 @@ test(
                     });
                 }
                 if (board.kind === 'pairs') {
-                    for (let symbol = 0; symbol < 6; symbol++) {
+                    await sleep(Math.max(0, q.startedAt + 2050 - Date.now()));
+                    for (let symbol = 0; symbol < 8; symbol++) {
                         for (const [flip, id] of g.cards.entries()) {
                             if (id === symbol) {
                                 await move({ flip });
@@ -198,22 +199,15 @@ test(
                 }
                 if (board.kind === 'race') {
                     for (let tap = 1; tap <= board.goal; tap++) {
-                        await move({ tap });
+                        await move({ tap, side: tap % 2 ? 'left' : 'right' });
                     }
                 }
                 if (board.kind === 'apples') {
-                    for (
-                        let start = 0;
-                        start < 40 && g.phase === 'question';
-                        start += 4
-                    ) {
-                        for (let i = start; i < start + 3; i++) {
-                            if (board.fruit[i] + board.fruit[i + 1] === 10) {
-                                await move({ rect: [i, i + 1] });
-                                break;
-                            }
-                        }
-                    }
+                    board.fruit[0] = 4;
+                    board.fruit[1] = 6;
+                    await move({ rect: [0, 1] });
+                    assert.equal(g.phase, 'question');
+                    g.finishArcade();
                 }
                 await decide();
                 continue;

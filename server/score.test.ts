@@ -1,0 +1,184 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Game } from './game.js';
+import { createQuestion } from './questions/index.js';
+for (const timeout of [true, false]) {
+    test(
+        '점수전 첫 정답 이후 제출 및 중복 방지 ' +
+            (timeout ? '시간 종료' : '완주 순위'),
+        () => {
+            const g = new Game('TEST');
+            setup(g, 2);
+            g.phase = 'question';
+            g.current = createQuestion('typing');
+            g.end = g.current.q.endsAt;
+            g.entrants = [...g.players];
+            const data = {
+                questionId: g.current.q.id,
+                answer: g.current.answer,
+            };
+            const [a, b] = g.players;
+            try {
+                g.submit(a, data, (r) => assert((r as { ok: boolean }).ok));
+                assert.equal(g.phase, 'question');
+                assert(!g.view(a).you.canAnswer);
+                assert(g.view(b).you.canAnswer);
+                assert(!g.view(b).reveal);
+                g.submit(a, data, (r) => assert(!(r as { ok: boolean }).ok));
+                if (timeout) {
+                    g.close();
+                } else {
+                    g.submit(b, data, (r) => assert((r as { ok: boolean }).ok));
+                }
+                assert.equal(g.phase, 'result');
+                assert.deepEqual(
+                    g.standings.map((s) => s.total),
+                    [100, timeout ? 0 : 90],
+                );
+                clearTimeout(g.timer);
+                g.scoreRounds = 1;
+                g.round = 1;
+                g.next();
+                assert.equal(g.view(a).leaders.length, 1);
+            } finally {
+                clearTimeout(g.timer);
+            }
+        },
+    );
+}
+
+function setup(g: Game, count: number) {
+    g.players = Array.from({ length: count }, (_, seat) => ({
+        token: String(seat),
+        history: [],
+        locked: 0,
+        info: {
+            id: String(seat),
+            nickname: String(seat),
+            seat,
+            isHost: seat === 0,
+            status: 'alive',
+            connected: true,
+        },
+    }));
+    g.scoreMode = true;
+}
+for (const [count, size, limit] of [
+    [2, 16, 35],
+    [3, 18, 40],
+    [3, 18, 5],
+]) {
+    test('점수전 ' + count + '인 ' + limit + '판 유형 순환과 종료', () => {
+        const g = new Game('MODE');
+        setup(g, count);
+        g.scoreRounds = limit;
+        const drawn = new Set();
+        let last;
+        for (let i = 0; i < limit; i++) {
+            g.next();
+            clearTimeout(g.timer);
+            assert.equal(g.roundCount, limit);
+            assert.equal(g.round, i + 1);
+            if (i === size || (i > size && (i - size) % (size - 1) === 0)) {
+                drawn.clear();
+            }
+            assert(g.upcoming);
+            if (i >= size) {
+                assert.notEqual(g.upcoming, 'ladder');
+            }
+            assert.notEqual(g.upcoming, last);
+            assert(!drawn.has(g.upcoming));
+            if (count === 2) {
+                assert(!['timing', 'minority'].includes(g.upcoming));
+            }
+            drawn.add(g.upcoming);
+            last = g.upcoming;
+        }
+        g.next();
+        clearTimeout(g.timer);
+        assert.equal(g.phase, 'gameover');
+    });
+}
+
+test('질주 완주 순서, 미완주 거리와 미참여자 점수', () => {
+    const g = new Game('RACE');
+    setup(g, 4);
+    g.current = createQuestion('race');
+    g.phase = 'question';
+    g.entrants = [...g.players];
+    g.end = g.current.q.endsAt;
+    try {
+        for (const i of [1, 0, 2]) {
+            for (let tap = 1; tap <= (i === 2 ? 21 : 40); tap++) {
+                g.submit(
+                    g.players[i],
+                    {
+                        questionId: g.current.q.id,
+                        answer: { tap, side: tap % 2 ? 'left' : 'right' },
+                    },
+                    (r) => assert((r as { ok: boolean }).ok),
+                );
+            }
+            assert.equal(g.phase, 'question');
+        }
+
+        g.close();
+        assert.deepEqual(
+            g.players.map((p) => g.points.get(p)),
+            [90, 100, 80, 0],
+        );
+    } finally {
+        clearTimeout(g.timer);
+    }
+});
+test('사과는 16개를 넘어도 계속 수확하고 새 판에서 누적한다', () => {
+    const g = new Game('APPL');
+    setup(g, 2);
+    g.current = createQuestion('apples');
+    g.phase = 'question';
+    g.entrants = [...g.players];
+    g.end = g.current.q.endsAt;
+    const q = g.current.q;
+    assert('kind' in q.payload && q.payload.kind === 'apples');
+    q.payload.fruit.fill(5);
+    try {
+        for (let i = 0; i < 60; i += 2) {
+            g.submit(
+                g.players[0],
+                { questionId: q.id, answer: { rect: [i, i + 1] } },
+                (r) => assert((r as { ok: boolean }).ok),
+            );
+        }
+        assert.equal(g.phase, 'question');
+        assert.equal(g.arcade.get(g.players[0])?.score, 60);
+        assert.equal(g.arcade.get(g.players[0])?.orchard, 1);
+        assert.notDeepEqual(
+            g.view(g.players[0]).question?.payload,
+            g.view(g.players[1]).question?.payload,
+        );
+        g.finishArcade();
+        assert.deepEqual(
+            g.standings.map((row) => row.points),
+            [100, 0],
+        );
+    } finally {
+        clearTimeout(g.timer);
+    }
+});
+test('사다리 선택 중 당첨 정보는 숨기고 출발점 중복을 막는다', () => {
+    const g = new Game('LANE');
+    setup(g, 3);
+    g.current = createQuestion('ladder', undefined, ['0', '1', '2']);
+    g.entrants = [...g.players];
+    g.phase = 'question';
+    g.end = g.current.q.endsAt;
+    const q = g.view(g.players[0]).question!;
+    assert('kind' in q.payload && q.payload.kind === 'ladder');
+    assert.equal(q.payload.prize, -1);
+    for (const i of [0, 1]) {
+        g.submit(g.players[i], { questionId: q.id, answer: { lane: 2 } }, (r) =>
+            assert.equal((r as { ok: boolean }).ok, i === 0),
+        );
+    }
+    assert.equal(g.entrants[2], g.players[0]);
+});
