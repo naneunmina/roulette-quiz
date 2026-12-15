@@ -2205,3 +2205,15 @@ select {
     line-height: 42px;
     width: 48px;
 }
+.ladder-show .ladder-trace {
+    stroke-linecap: round;
+    animation: ladder-trace 7s linear both;
+}
+@keyframes ladder-trace {
+    from {
+        stroke-dashoffset: 1;
+    }
+    to {
+        stroke-dashoffset: 0;
+    }
+}
