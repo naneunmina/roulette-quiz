@@ -31,7 +31,7 @@ export type Phase =
     | 'gameover';
 
 export const questionNames = {
-    typing: '타이핑',
+    typing: '잰말놀이 타이핑',
     kordle: '꼬들',
     math: '세 장의 계약',
     reaction: '반응속도',
