@@ -30,6 +30,7 @@ export type Phase =
     | 'verdict'
     | 'cursing'
     | 'shot'
+    | 'announcement'
     | 'result'
     | 'gameover';
 
@@ -289,6 +290,7 @@ export interface Match extends RoomView {
     chancesLeft: number;
     spared: string | null;
     eliminated: string | null;
+    announcement?: { playerId: string; nickname: string; reason: string };
     curseTriggered: boolean;
     upcoming: QuestionType | null;
     leaders: string[];

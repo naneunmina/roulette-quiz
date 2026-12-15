@@ -702,6 +702,29 @@ export function Lobby() {
                                     </p>
                                 </>
                             )}
+                            {room.phase === 'announcement' &&
+                                room.announcement && (
+                                    <div className='round-notice' role='status'>
+                                        <strong>
+                                            {room.announcement.reason}
+                                        </strong>
+                                        <h2>
+                                            {room.announcement.nickname}
+                                            {room.announcement.playerId ===
+                                            room.you.playerId
+                                                ? ' (나)'
+                                                : ''}
+                                        </h2>
+                                        <p>
+                                            {room.curseTriggered
+                                                ? '저주로 판정 대상이 무작위로 정해졌어요.'
+                                                : '역방향 라운드에서 패배해 판정 대상이 됐어요.'}
+                                        </p>
+                                        <span>
+                                            결과 공개까지 <b>{seconds}</b>초
+                                        </span>
+                                    </div>
+                                )}
                             {(room.phase === 'verdict' ||
                                 room.phase === 'cursing') && (
                                 <Verdict
@@ -869,8 +892,9 @@ export function Lobby() {
                                             </h2>
                                             {room.survival && (
                                                 <b>
-                                                    {room.curseTriggered &&
-                                                        '저주 발동 · '}
+                                                    {room.announcement &&
+                                                        room.announcement
+                                                            .reason + ' · '}
                                                     {room.spared && '불발 · '}
                                                     생존{' '}
                                                     {

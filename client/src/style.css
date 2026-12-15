@@ -2284,3 +2284,32 @@ select {
 .room-chat small {
     color: #ff987d;
 }
+.panel.announcement {
+    width: min(680px, 88vw);
+    text-align: center;
+    border-color: #a97550;
+}
+.round-notice strong {
+    color: #ffad82;
+    font: 700 22px var(--ui);
+}
+.round-notice h2 {
+    font: 800 clamp(34px, 4vw, 58px)/1.2 var(--ui);
+    margin: 22px auto;
+    overflow-wrap: anywhere;
+    color: #fff1d3;
+}
+.round-notice p {
+    color: #ddc8b8;
+    font: 500 18px/1.5 var(--ui);
+}
+.round-notice span {
+    display: block;
+    border-top: 1px solid #725141;
+    padding-top: 12px;
+    color: #edc497;
+}
+.round-notice b {
+    font: 700 32px var(--numbers);
+    margin-left: 8px;
+}
