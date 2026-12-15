@@ -1,3 +1,5 @@
+import { Arcade } from './Arcade.js';
+import { isArcade } from '../../../shared/arcade.js';
 import { Fence } from './Fence.js';
 import { Stopwatch } from './Stopwatch.js';
 import { Contract } from './Contract.js';
@@ -172,6 +174,11 @@ export function Puzzle({
         </form>
     );
     const titles = {
+        race: '← → 방향키를 번갈아 40번 누르세요',
+        ladder: '누구의 길이 당첨으로 이어질까요?',
+        apples: '합이 10인 영역을 드래그해 최대한 많이 수확하세요',
+        pairs: '같은 문양의 카드를 모두 찾으세요',
+        blocks: '블록은 모두 몇 개인가요?',
         fence: '숫자에 맞춰 하나의 닫힌 고리를 만드세요',
         minority: '더 적은 사람이 고를 문을 선택하세요',
         timing: '남과 겹치지 않게 먼저 누르세요',
@@ -191,8 +198,8 @@ export function Puzzle({
         oddone: '혼자 다른 기호를 찾으세요',
         ink: '가운데 글자는 무슨 색으로 쓰였나요?',
         memory: preview
-            ? '숫자의 위치를 기억하세요'
-            : '1부터 5까지 순서대로 누르세요',
+            ? '1부터 9까지 숫자의 위치를 기억하세요'
+            : '1부터 9까지 순서대로 누르세요',
     };
     let status = hint;
     if (!remaining) {
@@ -201,7 +208,7 @@ export function Puzzle({
         status = '최종 결전 관전 중 · 두 생존자만 답할 수 있어요.';
     } else if (room.you.choice !== undefined) {
         status = '내 선택 ' + room.you.choice + ' · 다른 참가자를 기다리는 중';
-    } else if (room.you.practiceSolved) {
+    } else if (room.you.solved || room.you.practiceSolved) {
         status = '정답입니다! 다른 참가자가 푸는 중이에요.';
     } else if (kordle?.attemptsLeft === 0) {
         status = '여섯 번의 기회를 모두 사용했습니다.';
@@ -239,8 +246,50 @@ export function Puzzle({
             </div>
             <progress max={q.endsAt - q.startedAt} value={remaining} />
             <h2>{titles[q.type]}</h2>
+            {!!room.you.rivals?.length && q.type !== 'ladder' && (
+                <div className='live-rivals'>
+                    {room.you.rivals.map((r, i) => (
+                        <span key={i}>
+                            {r.name} ·{' '}
+                            {r.done
+                                ? '완료'
+                                : q.type === 'race'
+                                  ? r.score + '/40'
+                                  : q.type === 'pairs'
+                                    ? r.score + '쌍'
+                                    : q.type === 'apples'
+                                      ? r.score + '개'
+                                      : q.type === 'kordle'
+                                        ? r.attempts + '회'
+                                        : '진행 중'}
+                            {q.type === 'race' && (
+                                <progress max={40} value={r.score} />
+                            )}
+                        </span>
+                    ))}
+                </div>
+            )}
             <fieldset disabled={blocked}>
-                {'clues' in a ? (
+                {isArcade(a) ? (
+                    <Arcade
+                        board={a}
+                        state={room.you.arcade}
+                        now={now}
+                        elapsed={now - q.startedAt}
+                        lane={room.you.lane}
+
+                        blocked={blocked}
+                        play={(action) => {
+                            if (!blocked) {
+                                if ('tap' in action) {
+                                    void submit(action);
+                                } else {
+                                    void send(action);
+                                }
+                            }
+                        }}
+                    />
+                ) : 'clues' in a ? (
                     <Fence clues={a.clues} send={(lines) => send({ lines })} />
                 ) : 'range' in a ? (
                     <>
@@ -275,10 +324,12 @@ export function Puzzle({
                         </div>
                         <p>
                             {q.type === 'minority'
-                                ? '한쪽에 몰리거나 동수면 무승부입니다. 적은 쪽에서 먼저 선택한 사람이 이깁니다.'
+                                ? room.scoreMode
+                                    ? '소수 쪽 전원이 100점입니다. 동수나 몰표는 0점입니다.'
+                                    : '한쪽에 몰리거나 동수면 무승부입니다. 적은 쪽에서 먼저 선택한 사람이 이깁니다.'
                                 : '서버 기준 1초 단위로 기록합니다. 같은 초에 누르면 무효입니다.'}
                         </p>
-                        {!room.survival && (
+                        {!room.survival && !room.scoreMode && (
                             <small>가상 참가자 3명과 연습 중</small>
                         )}
                     </>
@@ -350,12 +401,12 @@ export function Puzzle({
                                         aria-label={i + 1 + '번 칸'}
                                         className={n >= 0 ? 'picked' : ''}
                                         disabled={
-                                            n >= 0 || sequence.length >= 5
+                                            n >= 0 || sequence.length >= 9
                                         }
                                         onClick={() => {
                                             const next = [...sequence, i];
                                             choose(next);
-                                            if (next.length === 5) {
+                                            if (next.length === 9) {
                                                 void send({ sequence: next });
                                             }
                                         }}
@@ -482,7 +533,7 @@ export function Puzzle({
             </fieldset>
             <div className='qfooter'>
                 <span role='status'>{status}</span>
-                {!room.survival && (
+                {!room.survival && !room.scoreMode && (
                     <button className='quiet' disabled={sending} onClick={skip}>
                         정답 보고 넘기기 →
                     </button>
