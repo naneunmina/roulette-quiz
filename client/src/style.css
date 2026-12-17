@@ -2329,3 +2329,69 @@ main:has(> .room-chat) {
     border-color: #568975;
     color: #a8e2c3;
 }
+
+/* fix: 말풍선 꾸미기 추가 */
+.nameplate-stack {
+    position: relative;
+}
+.chat-bubble {
+    position: absolute;
+    bottom: calc(100% + 8px);
+    left: 50%;
+    translate: -50% 0;
+    width: max-content;
+    min-width: 64px;
+    max-width: clamp(120px, 16vw, 240px);
+    padding: 7px 14px;
+    border-radius: 18px;
+    animation: chat-bubble-pop 0.25s ease-out;
+    transform-origin: bottom center;
+    background: #f2e4cc;
+    color: #1d140f;
+    font: 500 clamp(12px, 1vw, 16px) / 1.4 var(--ui);
+}
+/* fix: 가면 느낌 나게 귀 달기 ㅋㅋ */
+.chat-bubble::before {
+    content: '';
+    position: absolute;
+    bottom: calc(100% - 3px);
+    left: 12px;
+    right: 12px;
+    height: 12px;
+    background: #f2e4cc;
+    clip-path: polygon(
+        0 100%,
+        8px 0,
+        18px 100%,
+        calc(100% - 18px) 100%,
+        calc(100% - 8px) 0,
+        100% 100%
+    );
+}
+@keyframes chat-bubble-pop {
+    from {
+        scale: 0.6;
+        opacity: 0;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .chat-bubble {
+        animation: none;
+    }
+}
+.chat-bubble::after {
+    content: '';
+    position: absolute;
+    top: 100%;
+    left: 50%;
+    translate: -50% 0;
+    border: 6px solid transparent;
+    border-top-color: #f2e4cc;
+}
+.chat-bubble-text {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+}

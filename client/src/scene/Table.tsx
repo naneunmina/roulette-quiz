@@ -1,4 +1,7 @@
 import { Centerpiece } from './Centerpiece.js';
+// fix: 말풍선 띄우려고 가져옴
+import { ChatBubble } from './chat/ChatBubble.js';
+import { useChatBubbles } from './chat/useChatBubbles.js';
 import { FaultyLamp, Visitor } from './Visitor.js';
 import React from 'react';
 import { Canvas, useThree, useFrame } from '@react-three/fiber';
@@ -60,12 +63,15 @@ function Guest({
     person,
     angle,
     impact,
+    bubble,
 }: {
     deciding: boolean;
     highlight: boolean;
     person?: PlayerPublic;
     angle: number;
     impact: boolean;
+    // fix: 방금 한 말, 없으면 안 뜸
+    bubble?: string;
 }) {
     const body = React.useRef<Group>(null);
     const elapsed = React.useRef(0);
@@ -249,23 +255,27 @@ function Guest({
                         zIndexRange={[3, 1]}
                         style={{ pointerEvents: 'none' }}
                     >
-                        <span
-                            className={
-                                highlight
-                                    ? 'nameplate current-seat'
-                                    : 'nameplate'
-                            }
-                        >
-                            {highlight ? '◆  ' : person.isHost ? '♛ ' : ''}
-                            {person.nickname}
-                            {person.ready ? ' ✓' : ''}
-                            {deciding ? ' · 선택 중' : ''}
-                            {soul
-                                ? ' · 영혼'
-                                : !person.connected
-                                  ? ' · 연결 끊김'
-                                  : ''}
-                        </span>
+                        {/* fix: 이름표 위에 말풍선 붙이려고 묶음 */}
+                        <div className='nameplate-stack'>
+                            {bubble && <ChatBubble text={bubble} />}
+                            <span
+                                className={
+                                    highlight
+                                        ? 'nameplate current-seat'
+                                        : 'nameplate'
+                                }
+                            >
+                                {highlight ? '◆  ' : person.isHost ? '♛ ' : ''}
+                                {person.nickname}
+                                {person.ready ? ' ✓' : ''}
+                                {deciding ? ' · 선택 중' : ''}
+                                {soul
+                                    ? ' · 영혼'
+                                    : !person.connected
+                                      ? ' · 연결 끊김'
+                                      : ''}
+                            </span>
+                        </div>
                     </Html>
                 </>
             )}
@@ -394,6 +404,8 @@ export default function Table({
     flicker: boolean;
     me: string;
 }) {
+    // fix: 사람별 말풍선 받아오기
+    const bubbles = useChatBubbles();
     const [yaw, turn] = React.useState(0);
     const drag = React.useRef<number | null>(null);
     const seat = players.find((p) => p.id === me)?.seat ?? 0;
@@ -508,16 +520,23 @@ export default function Table({
                         </Html>
                     </group>
                 )}
-                {[1, 2, 3, 4, 5].map((i) => (
-                    <Guest
-                        deciding={holder === (seat + i) % 6}
-                        highlight={litSeat === (seat + i) % 6}
-                        key={i}
-                        impact={impact}
-                        angle={(i * Math.PI) / 3}
-                        person={players.find((p) => p.seat === (seat + i) % 6)}
-                    />
-                ))}
+                {/* fix: 누가 앉았는지 먼저 찾고 말풍선 넘김 */}
+                {[1, 2, 3, 4, 5].map((i) => {
+                    const person = players.find(
+                        (p) => p.seat === (seat + i) % 6,
+                    );
+                    return (
+                        <Guest
+                            deciding={holder === (seat + i) % 6}
+                            highlight={litSeat === (seat + i) % 6}
+                            key={i}
+                            impact={impact}
+                            angle={(i * Math.PI) / 3}
+                            person={person}
+                            bubble={person && bubbles[person.id]}
+                        />
+                    );
+                })}
             </Canvas>
         </div>
     );
